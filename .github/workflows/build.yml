@@ -60,14 +60,11 @@ jobs:
         with:
           name: DosyaMasasi-Windows
           path: dist-installer/*.exe
-      - if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist-installer/*.exe
 
   macos:
     needs: test
     runs-on: macos-14
+    continue-on-error: true      # hesapta macOS makinesi yoksa Windows yayını yine de yapılır
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -90,7 +87,33 @@ jobs:
         with:
           name: DosyaMasasi-Mac
           path: "*.dmg"
-      - if: startsWith(github.ref, 'refs/tags/v')
+
+  publish:
+    needs: [windows, macos]
+    if: always() && needs.windows.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: Sürüm
+        run: echo "APP_VERSION=$(grep -oP '__version__ = "\K[^"]+' dosyamasasi/__init__.py)" >> $GITHUB_ENV
+      - name: Release sayfasına ekle
         uses: softprops/action-gh-release@v2
         with:
-          files: "*.dmg"
+          tag_name: v${{ env.APP_VERSION }}
+          name: Dosya Masası ${{ env.APP_VERSION }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          body: |
+            **Windows:** DosyaMasasi-Kurulum-${{ env.APP_VERSION }}.exe dosyasını indirip çalıştırın (yönetici yetkisi gerekmez).
+            "Bilinmeyen yayımcı" uyarısında Ek bilgi → Yine de çalıştır deyin.
+            Kurulumdan sonra Bağlantılar → Ayarlar bölümünü doldurun (README: Yönetici kurulumu).
+          files: out/*
+      - name: dagitim dalına koy
+        run: |
+          mkdir pub && cp out/* pub/ && cd pub
+          git init -q -b dagitim
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Yükleyiciler ${{ env.APP_VERSION }} (${{ github.sha }})"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" dagitim
