@@ -1,0 +1,175 @@
+"""Yapılandırma: config.toml + varsayılanlar.
+
+Arama sırası: DOSYA_CONFIG ortam değişkeni → ./config.toml → <veri klasörü>/config.toml
+"""
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+@dataclass
+class AppConfig:
+    data_dir: str = "~/DosyaMasasi"
+    database_url: str = ""          # boşsa yerel SQLite; ekip için "postgresql://..."
+    host: str = "127.0.0.1"
+    port: int = 8765
+    firm_domains: list[str] = field(default_factory=list)
+    # Büro dosya kodu (konu satırı / gövde). Varsayılan: 2026/041
+    matter_code_pattern: str = r"\b(20\d{2})/(\d{3,4})\b"
+    # Rekabet Kurumu dosya numarası. Büronun gördüğü biçime göre düzenleyin.
+    kurum_no_pattern: str = r"\b20\d{2}-\d{1,2}-\d{1,4}\b"
+    auto_link_threshold: float = 0.85
+    auto_create_matters: bool = True
+    auto_create_threshold: float = 0.90
+    archive_after_days: int = 180
+    sync_interval_minutes: int = 5
+    initial_sync_days: int = 30
+    sync_folders: list[str] = field(default_factory=lambda: ["inbox", "sentitems"])
+    archive_workers: int = 4
+    # Hiçbir dosyaya kural olarak bağlanmaması gereken genel alan adları
+    generic_domains: list[str] = field(default_factory=lambda: [
+        "gmail.com", "hotmail.com", "outlook.com", "yahoo.com", "icloud.com",
+        "yandex.com", "live.com", "msn.com", "rekabet.gov.tr",
+    ])
+
+    @property
+    def data_path(self) -> Path:
+        p = Path(os.path.expanduser(self.data_dir))
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+
+@dataclass
+class MicrosoftConfig:
+    tenant_id: str = ""
+    client_id: str = ""
+    scopes: list[str] = field(default_factory=lambda: [
+        "openid", "profile", "email", "offline_access",
+        "User.Read", "Mail.Read", "Calendars.ReadWrite",
+    ])
+
+
+@dataclass
+class GoogleConfig:
+    # "oauth": Google hesabıyla giriş (Desktop OAuth istemcisi)
+    # "wif":   Microsoft girişini Workforce Identity Federation ile Google'a taşı
+    mode: str = "oauth"
+    client_id: str = ""
+    client_secret: str = ""         # Desktop istemcilerinde gizli sayılmaz ama Google ister
+    project_id: str = ""
+    location: str = "global"
+    api_endpoint: str = ""          # boşsa konumdan türetilir
+    fast_model: str = "gemini-3.5-flash"
+    strong_model: str = "gemini-3.1-pro-preview"
+    workforce_pool: str = ""
+    workforce_provider: str = ""
+    # İsteğe bağlı: Gemini Enterprise uygulaması (StreamAssist) — büro verisinde arama
+    enterprise_app_id: str = ""
+    enterprise_location: str = "global"
+
+
+@dataclass
+class Config:
+    app: AppConfig = field(default_factory=AppConfig)
+    microsoft: MicrosoftConfig = field(default_factory=MicrosoftConfig)
+    google: GoogleConfig = field(default_factory=GoogleConfig)
+    source: str = ""
+
+
+def _apply(obj, values: dict):
+    for k, v in (values or {}).items():
+        if hasattr(obj, k):
+            setattr(obj, k, v)
+
+
+def load_config(path: str | None = None) -> Config:
+    cfg = Config()
+    candidates = [path, os.environ.get("DOSYA_CONFIG"), "config.toml",
+                  os.path.join(os.path.expanduser(cfg.app.data_dir), "config.toml")]
+    for c in candidates:
+        if c and os.path.isfile(c):
+            with open(c, "rb") as f:
+                raw = tomllib.load(f)
+            _apply(cfg.app, raw.get("app", {}))
+            _apply(cfg.microsoft, raw.get("microsoft", {}))
+            _apply(cfg.google, raw.get("google", {}))
+            cfg.source = os.path.abspath(c)
+            break
+    cfg.app.firm_domains = [d.lower() for d in cfg.app.firm_domains]
+    cfg.app.generic_domains = [d.lower() for d in cfg.app.generic_domains]
+    return cfg
+
+
+# ------------------------------------------------------------------ ayar dosyası yazma
+EDITABLE = {
+    "app": ["database_url", "port", "firm_domains", "matter_code_pattern", "kurum_no_pattern",
+            "auto_link_threshold", "auto_create_matters", "auto_create_threshold", "archive_after_days",
+            "sync_interval_minutes", "initial_sync_days", "sync_folders", "archive_workers"],
+    "microsoft": ["tenant_id", "client_id"],
+    "google": ["mode", "project_id", "location", "api_endpoint", "fast_model", "strong_model", "client_id",
+               "client_secret", "workforce_pool", "workforce_provider", "enterprise_app_id", "enterprise_location"],
+}
+
+
+def default_config_path() -> Path:
+    return Path(os.path.expanduser(AppConfig().data_dir)) / "config.toml"
+
+
+def _toml_value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    if isinstance(v, list):
+        return "[" + ", ".join(_toml_value(x) for x in v) + "]"
+    s = str(v)
+    if "'" not in s and "\n" not in s:
+        return f"'{s}'"                      # literal string: ters bölü (regex) olduğu gibi kalır
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
+def config_as_dict(cfg: Config) -> dict:
+    return {sec: {k: getattr(getattr(cfg, sec), k) for k in keys} for sec, keys in EDITABLE.items()}
+
+
+def save_config(cfg: Config, changes: dict, path: str | None = None) -> str:
+    """Değişiklikleri doğrulayıp TOML olarak yazar; yazılan dosyanın yolunu döner."""
+    import re
+    for sec, keys in EDITABLE.items():
+        obj = getattr(cfg, sec)
+        for k, v in (changes.get(sec) or {}).items():
+            if k not in keys:
+                continue
+            cur = getattr(obj, k)
+            if isinstance(cur, bool):
+                v = v in (True, "true", "1", 1, "on")
+            elif isinstance(cur, int):
+                v = int(v)
+            elif isinstance(cur, float):
+                v = float(v)
+                if not 0 <= v <= 1:
+                    raise ValueError(f"{k} 0 ile 1 arasında olmalı")
+            elif isinstance(cur, list):
+                v = [x.strip() for x in (v.split(",") if isinstance(v, str) else v) if str(x).strip()]
+            else:
+                v = str(v).strip()
+            if k.endswith("_pattern"):
+                re.compile(v)
+            if sec == "google" and k == "mode" and v not in ("oauth", "wif"):
+                raise ValueError("mode 'oauth' ya da 'wif' olmalı")
+            setattr(obj, k, v)
+    target = Path(path or cfg.source or default_config_path())
+    target.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["# Dosya Masası ayarları — uygulamanın Ayarlar ekranından da düzenlenebilir.", ""]
+    for sec, vals in config_as_dict(cfg).items():
+        lines.append(f"[{sec}]")
+        lines += [f"{k} = {_toml_value(v)}" for k, v in vals.items()]
+        lines.append("")
+    if cfg.app.data_dir != AppConfig().data_dir:
+        lines.insert(3, f"data_dir = {_toml_value(cfg.app.data_dir)}")
+    target.write_text("\n".join(lines), "utf-8")
+    cfg.source = str(target)
+    return str(target)

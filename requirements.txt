@@ -1,0 +1,10 @@
+starlette>=0.40
+uvicorn>=0.30
+requests>=2.31
+pypdf>=4.0              # PDF eklerinden metin
+keyring>=25.0           # macOS: oturum anahtarlarını Anahtar Zinciri'nde saklar (Windows'ta DPAPI kullanılır)
+
+# İsteğe bağlı
+# psycopg[binary]>=3.2  # ekip için ortak PostgreSQL
+# extract-msg>=0.48     # .msg arşivleri
+# libpff-python         # .pst arşivleri (yoksa önce libratom ile .eml'e çevirin)

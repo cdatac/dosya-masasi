@@ -1,0 +1,145 @@
+# Dosya Masası
+
+Rekabet hukuku bürosu için dosya merkezli çalışma alanı. Outlook'a gelen her e-postayı ya mevcut bir dosyaya
+bağlar ya da yeni dosya açar. Yazılardaki süreleri öneri olarak çıkarır. Geçmiş e-posta arşivini de dosyalara
+dağıtıp aranabilir bir bilgi bankasına dönüştürür. Yapay zekâ çağrıları büronun kendi Gemini Enterprise
+hesabına gider. Bağlantı, kullanıcının OAuth girişiyle kurulur.
+
+## Kurulum (avukat için)
+
+1. **Windows:** `DosyaMasasi-Kurulum-x.y.z.exe` dosyasını çalıştırın. Yönetici yetkisi gerekmez.
+   Windows "bilinmeyen yayımcı" uyarısı gösterirse **Ek bilgi → Yine de çalıştır** deyin.
+   **Mac:** `.dmg` dosyasını açıp Dosya Masası'nı Uygulamalar'a sürükleyin. İlk açılışta simgeye sağ tıklayıp
+   **Aç**'ı seçin (uygulama Apple tarafından imzalı değil).
+2. Uygulama açılınca **Bağlantılar → Ayarlar** bölümünü doldurun. Bu bilgileri büronun BT sorumlusu ya da
+   Microsoft/Google yöneticisi verir (aşağıdaki **Yönetici kurulumu** bölümü).
+3. **Microsoft ile giriş yap** ve **Gemini Enterprise ile bağlan** düğmeleriyle bağlanın.
+4. Arşiv klasörünün yolunu yazıp **İçe aktar**'a basın.
+
+Pencere kapatıldığında uygulama da yaklaşık bir dakika içinde kapanır. Arşiv içe aktarma sürüyorsa iş
+bitene kadar arka planda çalışmaya devam eder. Veriler ve ayarlar `~/DosyaMasasi` klasöründe tutulur.
+Uygulama kaldırıldığında bu klasör silinmez.
+
+## Geliştirici olarak çalıştırma
+
+`Baslat-Windows.bat` / `Baslat-Mac.command` dosyaları Python ile doğrudan çalıştırır. Komut satırından:
+
+```
+python -m dosyamasasi serve                     # uygulamayı başlat
+python -m dosyamasasi import "D:\eposta-arsivi" # arşivi içe aktar (ilerleme ekranda görünür)
+python -m dosyamasasi import "D:\arsiv" --no-llm   # yalnızca kaydet ve aranabilir yap
+python -m dosyamasasi sync                      # Outlook'u bir kez eşitle
+python -m dosyamasasi status
+```
+
+Gerçek hesaplara dokunmadan denemek için `python scripts/demo.py` çalıştırın. Komut kurgusal verilerle bir
+deneme kurulumu açar: http://127.0.0.1:8766
+
+**Yükleyicilerin derlenmesi:** `main` dalına yapılan her gönderimde GitHub Actions testleri çalıştırır,
+Windows kurulum dosyasını (PyInstaller + Inno Setup) ve Mac `.dmg` dosyasını derler, derlenen uygulamayı
+açıp çalıştığını doğrular. `v0.1.0` gibi bir etiket gönderildiğinde dosyalar bir GitHub Release'e eklenir.
+
+## E-posta nasıl dosyaya gider?
+
+Uygulama her yeni iletiye sırayla şu adımları uygular:
+
+1. **Kesin kurallar.** Konu satırında ya da metinde büro dosya kodu (`2026/041`) veya Kurum dosya numarası
+   geçiyorsa ileti doğrudan o dosyaya gider. Aynı yazışma zincirinden gelen iletiler, aynı konu ve aynı
+   muhatapla gelen yanıtlar ve önceki düzeltmelerden öğrenilen adres ve alan adları da kural sayılır.
+2. **Aday dosyalar.** Kural sonuç vermezse en olası 3 dosya metin benzerliğiyle seçilir.
+3. **Gemini kararı.** Hızlı model (Flash) adaylardan birini seçer, yeni dosya önerir ya da iletiyi
+   ilgisiz bulur (bülten, davet vb.). Kararının gerekçesini, tek satırlık bir özeti ve metinde geçen süreleri
+   de döndürür.
+4. **Eşikler.**
+   - Güven %85'in üstündeyse ileti dosyaya kendiliğinden bağlanır.
+   - Müvekkil talimatı ya da Kurum yazısı yeni bir iş başlatıyorsa ve güven %90'ın üstündeyse dosya
+     kendiliğinden açılır. Böyle açılan dosyalar brifingde **doğrulanmadı** etiketiyle görünür.
+   - Diğer tüm kararlar **Onay bekleyenler** kuyruğuna düşer.
+5. **Süreler hiçbir zaman onaysız takvime girmez.** Onaylanan süre Outlook takvimine tüm gün etkinliği
+   olarak yazılır ve 3 gün önceden hatırlatılır. "15 gün içinde" gibi göreli sürelerde hesaplama kuralı
+   gösterilir. Tebliğ tarihi metinde yoksa uygulama bunu açıkça uyarır.
+
+Avukat bir öneriyi onayladığında ya da düzelttiğinde, muhatabın adresi ve alan adı o dosya için öğrenilir.
+Aynı kişiden gelen sonraki iletiler artık kuralla bağlanır.
+
+## Geçmiş arşiv
+
+Arşiv klasöründe şu biçimler okunur (alt klasörler dahil, biçimler karışık olabilir):
+
+- `.eml`: libratom, Outlook ya da Thunderbird dışa aktarımı (önerilen biçim)
+- `.mbox`: Gmail Takeout, Thunderbird
+- `.msg`: `pip install extract-msg` gerekir
+- `.pst`: `pip install libpff-python` gerekir. Kurulamıyorsa dosyayı önce libratom ile `.eml`'e çevirin.
+
+Arşiv işlenirken:
+
+- Yinelenen iletiler atlanır, bu yüzden aynı klasörü tekrar içe aktarmak güvenlidir.
+- Alıntılar, imzalar ve gizlilik uyarıları temizlenir. Türkçe karakter kodlamaları (windows-1254,
+  iso-8859-9) düzeltilir.
+- Gemini her ileti için değil, **her yazışma zinciri için bir kez** çağrılır. Bu, arşivi işleme maliyetini
+  belirgin biçimde düşürür.
+- 180 günden uzun süredir hareket görmeyen işler **arşiv** durumunda açılır. Arşivden süre çıkarılmaz.
+- Gemini olmadan içe aktarılan iletiler dosyasız kalır ama Bilgi bankasında aranabilir.
+
+## Yönetici kurulumu
+
+Aşağıdaki değerler uygulamadaki **Bağlantılar → Ayarlar** formuna girilir (aynı değerler `config.toml`
+dosyasına da yazılabilir).
+
+### Microsoft 365 (Outlook)
+
+Entra ID'de şu sırayla bir uygulama kaydı oluşturun:
+
+1. **Uygulama kayıtları → Yeni kayıt** açın.
+2. Platform olarak **Mobil ve masaüstü uygulamaları** seçin, yönlendirme URI'si olarak `http://localhost`
+   yazın. Herkese açık istemci olduğu için gizli anahtar gerekmez.
+3. Şu API izinlerini (Delegated) ekleyin: `User.Read`, `Mail.Read`, `Calendars.ReadWrite`, `offline_access`.
+   Gerekirse yönetici onayı verin.
+4. Kiracı kimliğini (tenant ID) ve uygulama (istemci) kimliğini Ayarlar'a girin.
+
+### Gemini Enterprise
+
+1. `google.project_id` alanına büronun Gemini Enterprise / Google Cloud projesini yazın. Projede
+   Gemini Enterprise Agent Platform (Vertex AI) API'sinin açık olması gerekir.
+2. Kullanıcılara projede model çağırma yetkisi verin (ör. *Vertex AI User* rolü).
+3. Giriş yöntemlerinden birini seçin:
+   - **`mode = "oauth"` (en kolayı).** Kimlik bilgileri → OAuth istemci kimliği → **Masaüstü uygulaması**
+     yolunu izleyin. Çıkan `client_id` ve `client_secret` değerlerini yazın. Kullanıcı Google hesabıyla
+     bir kez giriş yapar.
+   - **`mode = "wif"` (tek giriş).** IAM → Workforce Identity Federation'da bir havuz ve Entra ID (OIDC)
+     sağlayıcısı oluşturun. Sağlayıcının client ID'si `microsoft.client_id` ile aynı olmalı.
+     `workforce_pool` ve `workforce_provider` alanlarını doldurun. Bu modda Microsoft girişi Google'a
+     federasyonla taşınır ve ikinci bir parola gerekmez.
+4. İsteğe bağlı olarak `enterprise_app_id` alanını doldurun. Bu durumda Bilgi bankası, büronun Gemini
+   Enterprise uygulamasına bağlı veri kaynaklarında da arar (StreamAssist).
+
+Model kademeleri: `gemini-3.5-flash` sınıflandırma ve arşiv işleme için, `gemini-3.1-pro-preview` kaynaklı
+soru-cevap ve birleşme-devralma şeması çıkarımı için kullanılır. İkisi de `config.toml` dosyasından
+değiştirilebilir.
+
+### Ekip kullanımı (2–10 kişi)
+
+Varsayılan veritabanı her bilgisayarda ayrı bir SQLite dosyasıdır. Ekip aynı dosyaları görecekse:
+
+1. Büroda ya da GCP'de bir PostgreSQL sunucusu kurun.
+2. Her kullanıcının `config.toml` dosyasına `database_url = "postgresql://..."` yazın.
+3. `pip install "psycopg[binary]"` komutunu çalıştırın.
+
+Her avukat kendi Outlook hesabıyla bağlanır. Herkesin postası aynı dosyalara dağıtılır.
+
+## Güvenlik
+
+- Uygulama yalnızca `127.0.0.1` üzerinde dinler. Her açılışta yeni bir oturum anahtarı üretilir, böylece
+  başka web siteleri yerel API'yi çağıramaz.
+- Girişler sistem tarayıcısında PKCE ile yapılır. Parolalar uygulamaya hiç girmez.
+- Oturum anahtarları Windows'ta işletim sisteminin DPAPI şifrelemesiyle (yalnızca o Windows kullanıcısı
+  açabilir), macOS'ta Anahtar Zinciri'nde saklanır.
+- E-postalar, ekler ve veritabanı `~/DosyaMasasi` klasöründe kalır. Gemini'ye yalnızca ilgili iletinin
+  metni ve aday dosya özetleri gönderilir.
+
+## Geliştirme
+
+```
+pip install -r requirements.txt pytest
+python -m pytest -q
+```

@@ -1,0 +1,53 @@
+# Dosya Masası ayarları — bu dosyayı config.toml adıyla kopyalayıp doldurun.
+# Arama sırası: DOSYA_CONFIG ortam değişkeni → çalışma klasöründeki config.toml → ~/DosyaMasasi/config.toml
+
+[app]
+data_dir = "~/DosyaMasasi"          # yerel veritabanı, ekler, oturum anahtarları
+# Ekip (2–10 kişi) ortak çalışacaksa tek bir PostgreSQL sunucusu kullanın; boş bırakılırsa yerel SQLite:
+# database_url = "postgresql://dosya:PAROLA@sunucu.buro.local:5432/dosyamasasi"
+database_url = ""
+port = 8765
+firm_domains = ["buro.av.tr"]       # büronun e-posta alan adları (iç yazışmayı tanımak için)
+
+# Büro dosya kodu: konu satırında "2026/041" geçerse doğrudan o dosyaya bağlanır.
+matter_code_pattern = '\b(20\d{2})/(\d{3,4})\b'
+# Rekabet Kurumu dosya numarası biçimi — büronun yazışmalarda gördüğü biçime göre düzenleyin.
+kurum_no_pattern = '\b20\d{2}-\d{1,2}-\d{1,4}\b'
+
+auto_link_threshold = 0.85          # bu güvenin altındaki dosya eşleşmeleri onaya düşer
+auto_create_matters = true          # müvekkil talimatı / Kurum yazısı yeni iş başlatıyorsa dosyayı kendisi açar
+auto_create_threshold = 0.90        # (açılan dosya "doğrulanmadı" etiketiyle brifingde görünür)
+archive_after_days = 180            # arşivden açılan, bu kadar gündür hareketsiz dosyalar "arşiv" durumunda açılır
+sync_interval_minutes = 5
+initial_sync_days = 30              # ilk Outlook eşitlemesinde geriye kaç gün gidilsin (eskisi arşivden gelir)
+sync_folders = ["inbox", "sentitems"]
+archive_workers = 4                 # arşiv işlenirken eşzamanlı Gemini çağrısı
+
+[microsoft]
+# Entra ID → Uygulama kayıtları → Yeni kayıt
+#   Platform: "Mobil ve masaüstü uygulamaları", yönlendirme URI'si: http://localhost
+#   API izinleri (Delegated): User.Read, Mail.Read, Calendars.ReadWrite, offline_access, openid, profile, email
+tenant_id = ""                      # büronun kiracı kimliği (GUID) ya da alan adı
+client_id = ""
+
+[google]
+# "oauth": Google hesabıyla giriş  |  "wif": Microsoft hesabıyla tek giriş (Workforce Identity Federation)
+mode = "oauth"
+project_id = ""                     # büronun Gemini Enterprise / Google Cloud proje kimliği
+location = "global"                 # ya da europe-west4 gibi bir bölge
+fast_model = "gemini-3.5-flash"          # sınıflandırma, dosyaya bağlama, arşiv işleme
+strong_model = "gemini-3.1-pro-preview"  # kaynaklı soru-cevap, yapılandırılmış çıkarım
+
+# mode = "oauth" için: Google Cloud → API'ler ve Hizmetler → Kimlik bilgileri → OAuth istemci kimliği → "Masaüstü uygulaması"
+client_id = ""
+client_secret = ""
+
+# mode = "wif" için: IAM → Workforce Identity Federation → havuz + Entra ID (OIDC) sağlayıcısı
+#   Sağlayıcının "client ID" alanı yukarıdaki microsoft.client_id ile aynı olmalı.
+workforce_pool = ""
+workforce_provider = ""
+
+# İsteğe bağlı: Gemini Enterprise uygulaması (StreamAssist) — bilgi bankası, büronun Gemini Enterprise'a
+# bağladığı veri kaynaklarında da arar.
+enterprise_app_id = ""
+enterprise_location = "global"
