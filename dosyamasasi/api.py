@@ -218,6 +218,7 @@ def create_app(core: App) -> Starlette:
         Route("/api/deadlines/{did:int}", api(deadline), methods=["POST"]),
         Route("/api/knowledge", api(lambda r, b: v.knowledge(b.get("q", ""), bool(b.get("include_open", True)))), methods=["POST"]),
         Route("/api/sync", api(lambda r, b: core.sync_now()), methods=["POST"]),
+        Route("/api/outlook/check", api(lambda r, b: core.check_outlook()), methods=["POST"]),
         Route("/api/archive", api(archive_start), methods=["POST"]),
         Route("/api/auth/{which}/login", api(lambda r, b: core.login(r.path_params["which"])), methods=["POST"]),
         Route("/api/auth/{which}/logout", api(lambda r, b: core.logout(r.path_params["which"]) or {"ok": True}), methods=["POST"]),

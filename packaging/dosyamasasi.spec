@@ -13,8 +13,11 @@ a = Analysis(
     datas=[(str(root / "dosyamasasi" / "static"), "dosyamasasi/static"),
            (str(root / "dosyamasasi" / "bildirim" / "legal_registry.json"), "dosyamasasi/bildirim"),
            (str(root / "dosyamasasi" / "bildirim" / "resmi_bildirim_formu_RG-2026-02-11.docx"), "dosyamasasi/bildirim"),
-           (str(root / "config.example.toml"), ".")] + collect_data_files("docx"),
-    hiddenimports=collect_submodules("uvicorn") + collect_submodules("keyring.backends"),
+           (str(root / "config.example.toml"), ".")] + collect_data_files("docx")
+          + collect_data_files("extract_msg") + collect_data_files("RTFDE"),
+    hiddenimports=collect_submodules("uvicorn") + collect_submodules("keyring.backends")
+        + (["win32com", "win32com.client", "pythoncom", "pywintypes"] if sys.platform == "win32" else [])
+        + collect_submodules("extract_msg"),
     excludes=["tkinter", "matplotlib", "numpy", "pandas", "PIL", "pytest"],
 )
 pyz = PYZ(a.pure)
@@ -25,5 +28,5 @@ coll = COLLECT(exe, a.binaries, a.datas, name="DosyaMasasi")
 if sys.platform == "darwin":
     app = BUNDLE(coll, name="DosyaMasasi.app", icon=icon, bundle_identifier="tr.av.dosyamasasi",
                  info_plist={"CFBundleDisplayName": "Dosya Masası", "CFBundleName": "Dosya Masası",
-                             "CFBundleShortVersionString": "0.2.0", "NSHighResolutionCapable": True,
+                             "CFBundleShortVersionString": "0.3.0", "NSHighResolutionCapable": True,
                              "LSApplicationCategoryType": "public.app-category.productivity"})

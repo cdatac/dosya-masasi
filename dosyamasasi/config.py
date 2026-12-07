@@ -28,6 +28,11 @@ class AppConfig:
     sync_interval_minutes: int = 5
     initial_sync_days: int = 30
     sync_folders: list[str] = field(default_factory=lambda: ["inbox", "sentitems"])
+    # E-posta kaynağı: "microsoft365" (Graph API, Entra uygulama kaydı gerekir),
+    # "outlook" (bu bilgisayardaki klasik Outlook programı, API izni gerekmez) ya da "yok"
+    mail_source: str = "microsoft365"
+    outlook_store: str = ""         # boşsa Outlook'taki varsayılan posta kutusu
+    watch_folder: str = ""          # .eml/.msg bırakılan klasör (boşsa kapalı)
     archive_workers: int = 4
     # Hiçbir dosyaya kural olarak bağlanmaması gereken genel alan adları
     generic_domains: list[str] = field(default_factory=lambda: [
@@ -107,11 +112,15 @@ def load_config(path: str | None = None) -> Config:
 EDITABLE = {
     "app": ["database_url", "port", "firm_domains", "matter_code_pattern", "kurum_no_pattern",
             "auto_link_threshold", "auto_create_matters", "auto_create_threshold", "archive_after_days",
-            "sync_interval_minutes", "initial_sync_days", "sync_folders", "archive_workers"],
+            "sync_interval_minutes", "initial_sync_days", "sync_folders", "archive_workers",
+            "mail_source", "outlook_store", "watch_folder"],
     "microsoft": ["tenant_id", "client_id"],
     "google": ["mode", "project_id", "location", "api_endpoint", "fast_model", "strong_model", "client_id",
                "client_secret", "workforce_pool", "workforce_provider", "enterprise_app_id", "enterprise_location"],
 }
+
+
+MAIL_SOURCES = ("microsoft365", "outlook", "yok")
 
 
 def default_config_path() -> Path:
@@ -158,6 +167,8 @@ def save_config(cfg: Config, changes: dict, path: str | None = None) -> str:
                 v = str(v).strip()
             if k.endswith("_pattern"):
                 re.compile(v)
+            if sec == "app" and k == "mail_source" and v not in MAIL_SOURCES:
+                raise ValueError("E-posta kaynağı: " + ", ".join(MAIL_SOURCES))
             if sec == "google" and k == "mode" and v not in ("oauth", "wif"):
                 raise ValueError("mode 'oauth' ya da 'wif' olmalı")
             setattr(obj, k, v)

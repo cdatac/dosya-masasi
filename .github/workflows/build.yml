@@ -44,7 +44,12 @@ jobs:
             try { $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/health; if ($r.Content -match "dosyamasasi") { $ok = $true; break } } catch {}
           }
           $html = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/).Content
+          # Outlook bileşeni pakette mi? (CI'da Outlook kurulu değil: "açılamadı" beklenir, "pywin32 eksik" değil)
+          $tok = [regex]::Match($html, 'name="desk-token" content="([^"]+)"').Groups[1].Value
+          $ol = (Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://127.0.0.1:8765/api/outlook/check -Headers @{ "X-Desk-Token" = $tok } -ContentType "application/json" -Body "{}").Content
+          Write-Host "Outlook denemesi: $ol"
           Stop-Process -Id $p.Id -Force
+          if ($ol -match "pywin32") { throw "Outlook bileşeni pakete girmemiş" }
           if (-not $ok -or $html -notmatch "Dosya Masas") { Get-Content "$env:USERPROFILE\DosyaMasasi\dosyamasasi.log" -ErrorAction SilentlyContinue; throw "Uygulama açılmadı" }
           Write-Host "Uygulama çalışıyor"
       - name: Inno Setup

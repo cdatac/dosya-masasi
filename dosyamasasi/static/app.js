@@ -72,7 +72,7 @@ async function renderShell(active) {
     `<a href="#/dosya/${m.id}" title="${esc(m.title)}"><span class="dot" style="background:${colors[i % 4]}"></span>${esc(m.title)}</a>`).join('') || '<div class="pins" style="padding:0 10px;font-size:12.5px;color:#8C99B0">Henüz dosya yok</div>';
   const c = (ok) => `<span class="dot" style="background:${ok ? '#3FB68B' : '#F08C4A'};width:7px;height:7px"></span>`;
   document.getElementById('conn').innerHTML = st ? `
-    <div>${c(st.microsoft.connected)}<span>Microsoft 365</span><span class="s">${st.microsoft.connected ? 'bağlı' : 'bağlı değil'}</span></div>
+    <div>${c(st.mail.connected)}<span>${esc(st.mail.label)}</span><span class="s">${st.mail.connected ? 'bağlı' : 'bağlı değil'}</span></div>
     <div>${c(st.google.connected)}<span>Gemini Enterprise</span><span class="s">${st.google.connected ? 'bağlı' : 'bağlı değil'}</span></div>` : '';
 }
 
@@ -90,8 +90,8 @@ async function viewBriefing() {
     <button class="btn" id="syncbtn" type="button">Şimdi eşitle</button>
     <button class="btn pri" id="newm" type="button">+ Yeni dosya</button>
   </header>
-  ${state.status && (!state.status.microsoft.connected || !state.status.google.connected) ? `<a class="card" href="#/baglanti" style="display:flex;gap:14px;align-items:center;color:var(--ink);border-color:#F3C88B;background:#FFF8EC">
-    <span class="tag t-soon">Kurulum</span><span style="flex:1">${!state.status.microsoft.configured || !state.status.google.configured ? 'Başlamak için Ayarlar\'ı doldurun, sonra Microsoft 365 ve Gemini Enterprise\'a bağlanın.' : 'Microsoft 365 ve Gemini Enterprise bağlantısını tamamlayın.'}</span><span>Bağlantılar →</span></a>` : ''}
+  ${state.status && (!state.status.mail.connected || !state.status.google.connected) ? `<a class="card" href="#/baglanti" style="display:flex;gap:14px;align-items:center;color:var(--ink);border-color:#F3C88B;background:#FFF8EC">
+    <span class="tag t-soon">Kurulum</span><span style="flex:1">${!state.status.mail.configured || !state.status.google.configured ? `Başlamak için Ayarlar'ı doldurun, sonra ${esc(state.status.mail.label)} ve Gemini Enterprise bağlantısını kurun.` : `${esc(state.status.mail.label)} ve Gemini Enterprise bağlantısını tamamlayın.`}</span><span>Bağlantılar →</span></a>` : ''}
   <form class="ask" id="askform">
     <span style="color:var(--accent2)">${ico(SPARK)}</span>
     <label class="sr" for="askq">Gemini'ye sor</label>
@@ -730,6 +730,59 @@ async function viewKnowledge() {
 }
 
 // ---------------------------------------------------------------- 0 · Bağlantılar
+const SOURCES = [['outlook', 'Bu bilgisayardaki Outlook (API izni gerekmez)'], ['microsoft365', 'Microsoft 365 (Graph API, Entra uygulama kaydı)'], ['yok', 'Yalnızca izlenen klasör']];
+function mailCard(st) {
+  const m = st.mail;
+  const syncRow = `<div class="chips sub">Son eşitleme: ${st.last_sync ? trDate(st.last_sync, true) : 'henüz yok'} <button class="btn sm" id="sync">Şimdi eşitle</button></div>`;
+  let body = '';
+  if (m.source === 'microsoft365') {
+    const s = st.microsoft;
+    body = `<div class="chips"><div style="flex:1" class="sub">Outlook postası ve takvimi Microsoft Graph API ile okunur. Büronun Entra ID'de uygulama kaydı açması gerekir.</div>
+      ${s.connected ? `<span class="tag t-ok">Bağlı${s.account ? ' · ' + esc(s.account) : ''}</span><button class="btn sm ghost" data-out="microsoft">Çıkış</button>`
+        : s.configured ? '<button class="btn pri" data-login="microsoft">Microsoft ile giriş yap</button>' : '<span class="tag t-soon">Ayarlar eksik ↓</span>'}</div>
+      ${s.connected ? syncRow : ''}`;
+  } else if (m.source === 'outlook') {
+    body = `<div class="chips"><div class="sub" style="flex:1;line-height:1.5">Bu bilgisayarda açık olan <b>klasik Outlook</b> programından okunur; yönetici izni ya da ayrı giriş gerekmez.
+        Uygulama açıkken yeni iletiler her ${esc(String(st.sync_interval || 5))} dakikada bir arka planda çekilir, onaylanan süreler Outlook takvimine yazılır. <i>Yeni Outlook</i> bu bağlantıyı desteklemez.</div>
+      ${m.connected ? `<span class="tag t-ok">Bağlı${m.account ? ' · ' + esc(m.account) : ''}</span>` : m.error ? '<span class="tag t-urg">Bağlanamadı</span>' : '<span class="tag t-soon">Denenmedi</span>'}
+      <button class="btn ${m.connected ? 'sm' : 'pri'}" id="olcheck">Bağlantıyı dene</button></div>
+      ${m.error ? `<div class="tag t-urg" style="white-space:normal;line-height:1.45">${esc(m.error)}</div>` : ''}
+      ${m.outlook_store ? `<div class="sub">Posta kutusu: ${esc(m.outlook_store)}</div>` : ''}
+      ${syncRow}`;
+  } else {
+    body = `<div class="sub">Outlook'a doğrudan bağlanılmıyor; yalnızca aşağıdaki izlenen klasöre bırakılan iletiler alınır. Onaylanan süreler takvime yazılmaz.</div>${m.watch_folder ? syncRow : ''}`;
+  }
+  const w = m.watch_last || {};
+  return `<section class="card" style="display:flex;flex-direction:column;gap:12px">
+    <div class="chips"><div style="flex:1"><div style="font-size:15.5px;font-weight:700">1 · E-posta</div><div class="sub">${esc(m.label)}</div></div>
+      <label class="sub chips">Kaynak <select id="msrc" style="height:36px;border:1px solid #D5DAE5;border-radius:10px;padding:0 8px">${SOURCES.map(([v, l]) => `<option value="${v}" ${m.source === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>
+    ${body}
+    <form id="watchf" style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px">
+      <div style="font-weight:600">İzlenen klasör <span class="sub" style="font-weight:400">· isteğe bağlı</span></div>
+      <div class="sub" style="line-height:1.5">Başka bir aracın (ör. büronun kendi indirme scripti) .eml ya da .msg olarak e-posta bıraktığı klasör. Yeni dosyalar her eşitlemede alınır ve dosyalara dağıtılır; daha önce alınan dosya yeniden okunmaz.</div>
+      <div class="chips"><input name="watch" value="${esc(m.watch_folder || '')}" placeholder="Örn. C:\\Users\\Ad\\Documents\\gelen-postalar" style="flex:1;min-width:280px;height:40px;border:1px solid #D5DAE5;border-radius:10px;padding:0 12px">
+        <button class="btn" type="submit">Kaydet</button>
+        ${m.watch_folder ? (m.watch_ok ? '<span class="tag t-ok">Klasör bulundu</span>' : '<span class="tag t-urg">Klasör bulunamadı</span>') : ''}</div>
+      ${w.at ? `<div class="sub">Son tarama ${trDate(w.at, true)}${w.hata_mesaji ? ` · <span style="color:var(--urg)">${esc(w.hata_mesaji)}</span>` : ` · okunan ${w.okunan} · yeni ${w.yeni}${w.bekleyen ? ` · yazılmakta olan ${w.bekleyen}` : ''}${w.hata ? ` · okunamayan ${w.hata}` : ''}`}</div>` : ''}
+    </form></section>`;
+}
+function bindMailCard(st) {
+  document.getElementById('msrc').onchange = async (e) => {
+    try { await post('/api/settings', { app: { mail_source: e.target.value } }); toast('E-posta kaynağı değişti'); } catch (er) { toast(er.message); }
+    state.status = null; await viewConnections(); renderShell('baglanti');
+  };
+  document.getElementById('watchf').onsubmit = async (e) => {
+    e.preventDefault();
+    try { await post('/api/settings', { app: { watch_folder: new FormData(e.target).get('watch') } }); toast('Kaydedildi'); } catch (er) { toast(er.message); }
+    viewConnections(); renderShell('baglanti');
+  };
+  const oc = document.getElementById('olcheck');
+  if (oc) oc.onclick = async () => {
+    oc.disabled = true; oc.textContent = 'Outlook deneniyor…';
+    try { const r = await post('/api/outlook/check'); toast(r.connected ? `Outlook bağlı · Gelen Kutusu'nda ${r.inbox_count} ileti` : r.error); } catch (er) { toast(er.message); }
+    viewConnections(); renderShell('baglanti');
+  };
+}
 async function viewConnections() {
   const st = await api('/api/status');
   const ar = st.archive;
@@ -742,8 +795,7 @@ async function viewConnections() {
   $main.innerHTML = `
   <div><h1 style="margin:0;font-size:28px;font-weight:800;letter-spacing:-.02em">Bağlantılar ve içe aktarma</h1>
     <p class="sub" style="margin:6px 0 0">Giriş sistem tarayıcınızda açılır; parolanız uygulamaya girmez. Ayar dosyası: ${esc(st.config_file || 'bulunamadı (varsayılanlar kullanılıyor)')}</p></div>
-  ${card(1, 'Microsoft 365', 'Outlook postası ve takvimi · Entra ID', st.microsoft, 'microsoft',
-    st.microsoft.connected ? `<div class="chips sub">Son eşitleme: ${st.last_sync ? trDate(st.last_sync, true) : 'henüz yok'} <button class="btn sm" id="sync">Şimdi eşitle</button></div>` : '')}
+  ${mailCard(st)}
   ${card(2, 'Gemini Enterprise', `Proje ${esc(st.google.project || '—')} · ${esc(st.google.location)} · ${st.google.mode === 'wif' ? 'Microsoft hesabıyla tek giriş (Workforce Identity Federation)' : 'Google hesabıyla OAuth'}`, st.google, 'google',
     `<div class="sub">Modeller: ${esc(st.google.models.join(' (toplu işler) · '))} (muhakeme)${st.google.enterprise_app ? ' · Gemini Enterprise uygulaması bağlı' : ''}</div>`)}
   <section class="card" style="display:flex;flex-direction:column;gap:12px">
@@ -759,14 +811,15 @@ async function viewConnections() {
       ${ar.hata ? `<div class="tag t-urg" style="margin-top:6px">${esc(ar.hata)}</div>` : ''}</div>` : ''}
   </section>`;
   $main.insertAdjacentHTML('beforeend', '<section class="card" id="settings"></section>');
-  renderSettings(document.getElementById('settings'), !st.microsoft.configured || !st.google.configured);
+  renderSettings(document.getElementById('settings'), (st.mail.source === 'microsoft365' && !st.microsoft.configured) || !st.google.configured);
+  bindMailCard(st);
   document.querySelectorAll('[data-login]').forEach((b) => b.onclick = async () => {
     b.disabled = true; b.textContent = 'Tarayıcıda giriş bekleniyor…';
     try { await post(`/api/auth/${b.dataset.login}/login`); toast('Bağlandı'); } catch (e) { toast(e.message); }
     viewConnections(); renderShell('baglanti');
   });
   document.querySelectorAll('[data-out]').forEach((b) => b.onclick = async () => { await post(`/api/auth/${b.dataset.out}/logout`); viewConnections(); renderShell('baglanti'); });
-  const s = document.getElementById('sync'); if (s) s.onclick = async () => { s.disabled = true; try { const r = await post('/api/sync'); toast(`${r.yeni} yeni ileti işlendi`); } catch (e) { toast(e.message); } viewConnections(); };
+  const s = document.getElementById('sync'); if (s) s.onclick = async () => { s.disabled = true; s.textContent = 'Eşitleniyor…'; try { const r = await post('/api/sync'); toast(`${r.yeni} yeni ileti işlendi${r.hatalar?.length ? ' · ' + r.hatalar.join(' · ') : ''}`); } catch (e) { toast(e.message); } viewConnections(); };
   document.getElementById('arch').onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target);
     try { await post('/api/archive', { path: f.get('path'), use_llm: !!f.get('use_llm') }); toast('İçe aktarma başladı'); pollArchive(); } catch (er) { toast(er.message); }
@@ -779,7 +832,13 @@ const SETTINGS_FORM = [
     ['app', 'matter_code_pattern', 'Büro dosya kodu biçimi (düzenli ifade)'],
     ['app', 'kurum_no_pattern', 'Kurum dosya no biçimi (düzenli ifade)'],
   ]],
-  ['Microsoft 365 (Entra ID uygulama kaydı)', [
+  ['E-posta kaynağı', [
+    ['app', 'mail_source', 'Kaynak', '', SOURCES],
+    ['app', 'outlook_store', 'Outlook posta kutusu (boşsa varsayılan; ör. ad@buro.av.tr)'],
+    ['app', 'sync_folders', 'Okunacak klasörler (inbox, sentitems ya da “Gelen Kutusu/Müvekkiller”)'],
+    ['app', 'watch_folder', 'İzlenen klasör (.eml/.msg; boşsa kapalı)'],
+  ]],
+  ['Microsoft 365 (yalnızca Graph API kaynağı için)', [
     ['microsoft', 'tenant_id', 'Kiracı kimliği (Tenant ID)', '00000000-0000-…'],
     ['microsoft', 'client_id', 'Uygulama (istemci) kimliği', '00000000-0000-…'],
   ]],

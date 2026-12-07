@@ -115,7 +115,27 @@ Arşiv işlenirken:
 Aşağıdaki değerler uygulamadaki **Bağlantılar → Ayarlar** formuna girilir (aynı değerler `config.toml`
 dosyasına da yazılabilir).
 
-### Microsoft 365 (Outlook)
+### E-posta kaynağı
+
+**Bağlantılar → 1 · E-posta** kartından seçilir (`app.mail_source`):
+
+| Kaynak | Ne gerekir? | Takvim |
+|---|---|---|
+| `outlook` — bu bilgisayardaki Outlook | Windows'ta **klasik Outlook** açık olmalı. Yönetici izni ya da uygulama kaydı gerekmez. *Yeni Outlook* COM desteklemez. | Onaylanan süreler Outlook takvimine yazılır |
+| `microsoft365` — Graph API | Entra ID uygulama kaydı (aşağıda) | Outlook takvimine yazılır |
+| `yok` | Yalnızca izlenen klasör kullanılır | Yazılmaz |
+
+- `outlook_store`: Outlook'ta birden fazla posta kutusu varsa okunacak olanın adı (ör. `elif@buro.av.tr`); boşsa varsayılan.
+- `sync_folders`: `inbox`, `sentitems` ya da posta kutusu kökünden bir yol (`Gelen Kutusu/Müvekkiller`).
+- `watch_folder`: Başka bir aracın `.eml`/`.msg` bıraktığı klasör. Her eşitlemede yeni dosyalar alınır, okunmuş
+  dosyalar yeniden okunmaz, son 5 saniyede değişen (yazılmakta olan) dosyalar sonraki tura bırakılır.
+  Herhangi bir kaynakla birlikte kullanılabilir.
+
+Outlook bazı kurumlarda başka bir programın postaya eriştiğini bildiren bir güvenlik uyarısı gösterebilir;
+bilgisayarda güncel bir virüs koruması varsa bu uyarı genellikle çıkmaz. Kurum ilkesi uyarıyı zorunlu kılıyorsa
+BT, Outlook'un *Programlı Erişim* ayarından Dosya Masası'na izin verebilir.
+
+### Microsoft 365 (Graph API)
 
 Entra ID'de şu sırayla bir uygulama kaydı oluşturun:
 
