@@ -154,6 +154,12 @@ class OutlookDesktop:
         st = self._store_obj(ns)
         return st.GetRootFolder() if st else ns.GetDefaultFolder(OL_INBOX).Parent
 
+    def stores(self) -> list[str]:
+        """Outlook'ta açık posta kutuları (paylaşılan ve arşiv .pst dahil)."""
+        with _lock:
+            ns = self._ns()
+            return [str(ns.Stores.Item(i).DisplayName) for i in range(1, ns.Stores.Count + 1)]
+
     def folder_tree(self, depth: int = 4) -> list[str]:
         """Profil tanımlarken seçim için posta kutusundaki klasör yolları."""
         out: list[str] = []

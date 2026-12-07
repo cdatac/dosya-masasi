@@ -141,7 +141,11 @@ class App:
         if st.get("store_name") and not a.outlook_store:
             changes["outlook_store"] = st["store_name"]
         if st.get("output_dir") and not a.export_dir:
-            changes["export_dir"] = st["output_dir"]
+            if Path(st["output_dir"]).expanduser().is_dir():
+                changes["export_dir"] = st["output_dir"]
+            else:
+                res["uyarilar"].append(f"Aracın çıktı klasörü ({st['output_dir']}) bu bilgisayarda yok; "
+                                       "Markdown dışa aktarım klasörünü Bağlantılar ekranından seçin.")
         if a.mail_source != "outlook":
             changes["mail_source"] = "outlook"
         if changes:
@@ -165,7 +169,9 @@ class App:
 
     def status(self) -> dict:
         return {"microsoft": self.ms.status(), "google": self.google.status(), "mail": self.mail_status(), "sync_interval": self.cfg.app.sync_interval_minutes,
-                "export_dir": self.cfg.app.export_dir, "export_all_matters": self.cfg.app.export_all_matters,
+                "export_dir": self.cfg.app.export_dir,
+                "export_ok": bool(self.cfg.app.export_dir) and Path(self.cfg.app.export_dir).expanduser().is_dir(),
+                "export_all_matters": self.cfg.app.export_all_matters,
                 "export_last": self.db.kv_get("export_last"), "style_rules_custom": bool(self.db.kv_get("style_rules")),
                 "last_sync": self.db.kv_get("last_sync"), "config_file": self.cfg.source,
                 "firm_domains": self.cfg.app.firm_domains, "jobs": self.jobs,

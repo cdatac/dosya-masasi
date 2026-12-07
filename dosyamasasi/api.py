@@ -15,6 +15,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from .pickers import pick_folder
 from .app import App
 from .auth import AuthError
 from .service import EMAIL_TYPES, MATTER_TYPES, STAGES
@@ -220,6 +221,8 @@ def create_app(core: App) -> Starlette:
         Route("/api/sync", api(lambda r, b: core.sync_now()), methods=["POST"]),
         Route("/api/outlook/check", api(lambda r, b: core.check_outlook()), methods=["POST"]),
         Route("/api/outlook/folders", api(lambda r, b: {"folders": core.outlook.folder_tree()})),
+        Route("/api/outlook/stores", api(lambda r, b: {"stores": core.outlook.stores()})),
+        Route("/api/pick-folder", api(lambda r, b: {"path": pick_folder(b.get("title") or "Klasör seçin", b.get("initial") or "")}), methods=["POST"]),
         Route("/api/profiles", api(lambda r, b: {"profiles": core.profiles.list(), "standards_matter_id": core.db.kv_get("standards_matter_id")})),
         Route("/api/profiles", api(lambda r, b: core.profiles.save(b)), methods=["POST"]),
         Route("/api/profiles/import", raw_upload(lambda r, body: core.import_sync_config(body)), methods=["POST"]),

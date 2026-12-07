@@ -797,7 +797,7 @@ function mailCard(st) {
       ${m.connected ? `<span class="tag t-ok">Bağlı${m.account ? ' · ' + esc(m.account) : ''}</span>` : m.error ? '<span class="tag t-urg">Bağlanamadı</span>' : '<span class="tag t-soon">Denenmedi</span>'}
       <button class="btn ${m.connected ? 'sm' : 'pri'}" id="olcheck">Bağlantıyı dene</button></div>
       ${m.error ? `<div class="tag t-urg" style="white-space:normal;line-height:1.45">${esc(m.error)}</div>` : ''}
-      ${m.outlook_store ? `<div class="sub">Posta kutusu: ${esc(m.outlook_store)}</div>` : ''}
+      <div class="chips sub">Okunan posta kutusu: <b style="color:var(--ink)">${esc(m.outlook_store || 'Outlook\'taki varsayılan')}</b><button class="btn sm" id="olstore">Posta kutusunu seç</button></div>
       ${syncRow}`;
   } else {
     body = `<div class="sub">Outlook'a doğrudan bağlanılmıyor; yalnızca aşağıdaki izlenen klasöre bırakılan iletiler alınır. Onaylanan süreler takvime yazılmaz.</div>${m.watch_folder ? syncRow : ''}`;
@@ -811,7 +811,7 @@ function mailCard(st) {
       <div style="font-weight:600">İzlenen klasör <span class="sub" style="font-weight:400">· isteğe bağlı</span></div>
       <div class="sub" style="line-height:1.5">Başka bir aracın (ör. büronun kendi indirme scripti) .eml ya da .msg olarak e-posta bıraktığı klasör. Yeni dosyalar her eşitlemede alınır ve dosyalara dağıtılır; daha önce alınan dosya yeniden okunmaz.</div>
       <div class="chips"><input name="watch" value="${esc(m.watch_folder || '')}" placeholder="Örn. C:\\Users\\Ad\\Documents\\gelen-postalar" style="flex:1;min-width:280px;height:40px;border:1px solid #D5DAE5;border-radius:10px;padding:0 12px">
-        <button class="btn" type="submit">Kaydet</button>
+        ${pickBtn('#watchf [name=watch]', 'İzlenecek klasörü seçin', true)}<button class="btn" type="submit">Kaydet</button>${m.watch_folder ? '<button class="btn ghost" type="button" id="watchoff">Kapat</button>' : ''}
         ${m.watch_folder ? (m.watch_ok ? '<span class="tag t-ok">Klasör bulundu</span>' : '<span class="tag t-urg">Klasör bulunamadı</span>') : ''}</div>
       ${w.at ? `<div class="sub">Son tarama ${trDate(w.at, true)}${w.hata_mesaji ? ` · <span style="color:var(--urg)">${esc(w.hata_mesaji)}</span>` : ` · okunan ${w.okunan} · yeni ${w.yeni}${w.bekleyen ? ` · yazılmakta olan ${w.bekleyen}` : ''}${w.hata ? ` · okunamayan ${w.hata}` : ''}`}</div>` : ''}
     </form></section>`;
@@ -826,6 +826,17 @@ function bindMailCard(st) {
     try { await post('/api/settings', { app: { watch_folder: new FormData(e.target).get('watch') } }); toast('Kaydedildi'); } catch (er) { toast(er.message); }
     viewConnections(); renderShell('baglanti');
   };
+  const wo = document.getElementById('watchoff');
+  if (wo) wo.onclick = async () => { await post('/api/settings', { app: { watch_folder: '' } }); viewConnections(); renderShell('baglanti'); };
+  const ss = document.getElementById('olstore');
+  if (ss) ss.onclick = async () => {
+    ss.disabled = true; ss.textContent = 'Outlook okunuyor…';
+    try {
+      const r = await api('/api/outlook/stores');
+      ss.outerHTML = `<select id="olstoresel" style="${INP}"><option value="">Varsayılan posta kutusu</option>${r.stores.map((x) => `<option ${x === st.mail.outlook_store ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+      document.getElementById('olstoresel').onchange = async (e) => { await post('/api/settings', { app: { outlook_store: e.target.value } }); toast('Posta kutusu kaydedildi'); viewConnections(); };
+    } catch (e) { toast(e.message); ss.disabled = false; ss.textContent = 'Posta kutusunu seç'; }
+  };
   const oc = document.getElementById('olcheck');
   if (oc) oc.onclick = async () => {
     oc.disabled = true; oc.textContent = 'Outlook deneniyor…';
@@ -834,6 +845,18 @@ function bindMailCard(st) {
   };
 }
 const INP = 'height:38px;border:1px solid #D5DAE5;border-radius:10px;padding:0 10px';
+const pickBtn = (target, title, submit = false) => `<button class="btn" type="button" data-pick="${target}" data-title="${esc(title)}" ${submit ? 'data-submit="1"' : ''}>Gözat…</button>`;
+function bindPickers(root = document) {
+  root.querySelectorAll('[data-pick]').forEach((b) => b.onclick = async () => {
+    const inp = root.querySelector(b.dataset.pick); const label = b.textContent;
+    b.disabled = true; b.textContent = 'Pencere açıldı…';
+    try {
+      const r = await post('/api/pick-folder', { title: b.dataset.title, initial: inp.value });
+      if (r.path) { inp.value = r.path; if (b.dataset.submit) inp.form.requestSubmit(); }
+    } catch (e) { toast(e.message); }
+    b.disabled = false; b.textContent = label;
+  });
+}
 function profilesCard(pr, st) {
   const rows = pr.profiles.map((p) => `<tr>
       <td><b style="font-weight:600">${esc(p.name)}</b>${p.role === 'standart' ? '<div class="tag t-acc" style="margin-top:3px">ofis standartları</div>' : ''}</td>
@@ -916,7 +939,8 @@ function exportCard(st) {
     <div class="sub" style="line-height:1.5">Her eşitlemeden sonra yeni iletisi olan dosyaların yazışmaları seçilen klasöre yazılır: <code>INDEX.md</code>, <code>ALL_THREADS.md</code>, <code>threads\</code>, <code>attachments\</code> — Outlook-Sync aracıyla aynı düzen. Google Drive klasörü seçilirse NotebookLM kaynakları kendiliğinden güncellenir. Klasördeki başka dosyalara dokunulmaz.</div>
     <form id="expf" class="chips"><input name="dir" value="${esc(st.export_dir || '')}" placeholder="Örn. G:\\Drive'ım\\Outlook-Sync" style="flex:1;min-width:280px;${INP}">
       <label class="chips sub"><input type="checkbox" name="all" ${st.export_all_matters ? 'checked' : ''}> Tüm dosyalar (yalnızca profilliler değil)</label>
-      <button class="btn" type="submit">Kaydet</button>${st.export_dir ? '<button class="btn" type="button" id="expall">Şimdi tümünü aktar</button>' : ''}</form>
+      ${pickBtn('#expf [name=dir]', 'Markdown çıktısının yazılacağı klasörü seçin (ör. Google Drive)', true)}<button class="btn" type="submit">Kaydet</button>${st.export_dir && st.export_ok ? '<button class="btn" type="button" id="expall">Şimdi tümünü aktar</button>' : ''}</form>
+    ${st.export_dir && !st.export_ok ? '<div class="tag t-urg" style="white-space:normal">Bu klasör bu bilgisayarda bulunamadı; Gözat… ile seçin.</div>' : ''}
     ${ex ? `<div class="sub">Son aktarım ${trDate(ex.at, true)} · ${ex.n} dosya${ex.errors?.length ? ` · <span style="color:var(--urg)">${esc(ex.errors.join('; '))}</span>` : ''}</div>` : ''}
   </section>`;
 }
@@ -962,6 +986,7 @@ async function viewConnections() {
     <div class="sub" style="line-height:1.5">İndirilmiş arşivin bulunduğu klasörü yazın (.eml, .mbox, .msg, .pst; alt klasörler taranır). Yinelenen iletiler atlanır; aynı klasörü yeniden içe aktarmak güvenlidir.
       Gemini bağlıysa her yazışma zinciri bir kez değerlendirilir ve dosyalara dağıtılır; eski işler <b>arşiv</b> durumunda açılır.</div>
     <form id="arch" class="chips"><input name="path" placeholder="Örn. C:\\Users\\Ad\\Desktop\\eposta-arsivi" style="flex:1;min-width:280px;height:40px;border:1px solid #D5DAE5;border-radius:10px;padding:0 12px" value="${esc(ar?.path || '')}">
+      ${pickBtn('#arch [name=path]', 'E-posta arşivinin bulunduğu klasörü seçin')}
       <label class="chips sub"><input type="checkbox" name="use_llm" ${st.google.connected ? 'checked' : ''}> Gemini ile dosyalara dağıt</label>
       <button class="btn pri" type="submit" ${st.jobs?.archive?.running ? 'disabled' : ''}>İçe aktar</button></form>
     ${ar ? `<div><div class="chips sub" style="margin-bottom:6px"><b style="color:var(--ink)">${esc(ar.faz)}</b><span>okunan ${ar.okunan} · yeni ${ar.yeni} · zincir ${ar.islenen_zincir}/${ar.zincir} · bağlanan ${ar.bagli} · yeni dosya ${ar.yeni_dosya} · dosyasız ${ar.dosyasiz}</span></div>
@@ -976,6 +1001,7 @@ async function viewConnections() {
   bindMailCard(st);
   bindProfiles(pr);
   bindExportRules(st, sr);
+  bindPickers();
   document.querySelectorAll('[data-login]').forEach((b) => b.onclick = async () => {
     b.disabled = true; b.textContent = 'Tarayıcıda giriş bekleniyor…';
     try { await post(`/api/auth/${b.dataset.login}/login`); toast('Bağlandı'); } catch (e) { toast(e.message); }
@@ -1000,6 +1026,7 @@ const SETTINGS_FORM = [
     ['app', 'outlook_store', 'Outlook posta kutusu (boşsa varsayılan; ör. ad@buro.av.tr)'],
     ['app', 'sync_folders', 'Okunacak klasörler (inbox, sentitems ya da “Gelen Kutusu/Müvekkiller”)'],
     ['app', 'watch_folder', 'İzlenen klasör (.eml/.msg; boşsa kapalı)'],
+    ['app', 'export_dir', 'Markdown dışa aktarım klasörü (boşsa kapalı)'],
   ]],
   ['Microsoft 365 (yalnızca Graph API kaynağı için)', [
     ['microsoft', 'tenant_id', 'Kiracı kimliği (Tenant ID)', '00000000-0000-…'],
@@ -1028,6 +1055,7 @@ const SETTINGS_FORM = [
     ['app', 'sync_interval_minutes', 'Eşitleme aralığı (dakika)'],
   ]],
 ];
+const FOLDER_KEYS = ['watch_folder', 'export_dir', 'data_dir'];
 async function renderSettings(el, open) {
   const s = await api('/api/settings');
   const val = (sec, k) => { const v = s.values[sec][k]; return Array.isArray(v) ? v.join(', ') : String(v ?? ''); };
@@ -1038,9 +1066,11 @@ async function renderSettings(el, open) {
       <legend style="font-weight:600;padding:0 6px">${esc(title)}</legend>
       ${fields.map(([sec, k, label, ph, opts, type]) => `<label class="field">${esc(label)}${opts
         ? `<select name="${sec}.${k}">${opts.map(([ov, ol]) => `<option value="${ov}" ${val(sec, k) === ov ? 'selected' : ''}>${esc(ol)}</option>`).join('')}</select>`
+        : FOLDER_KEYS.includes(k) ? `<span class="chips" style="flex-wrap:nowrap"><input name="${sec}.${k}" value="${esc(val(sec, k))}" placeholder="${esc(ph || '')}" autocomplete="off" spellcheck="false" style="flex:1;min-width:0">${pickBtn(`[name="${sec}.${k}"]`, label)}</span>`
         : `<input name="${sec}.${k}" type="${type || 'text'}" value="${esc(val(sec, k))}" placeholder="${esc(ph || '')}" autocomplete="off" spellcheck="false">`}</label>`).join('')}
     </fieldset>`).join('')}
     <div class="chips"><button class="btn pri" type="submit">Kaydet</button><span class="sub" id="setmsg"></span></div></form></details>`;
+  bindPickers(el);
   el.querySelector('#setf').onsubmit = async (e) => {
     e.preventDefault();
     const body = {};

@@ -77,7 +77,8 @@ def test_import_friend_config_and_sync(tmp_path):
     assert set(res["eklenen"]) == {"ofis-standart-talimat", "B&D--Weil-Phoenix-Non FF JV- Vitol", "White&Case",
                                    "AP Moller", "Michelin", "Kaya Çimento", "Filtresiz"}
     assert any("Filtresiz" in u and "yok sayılacak" in u for u in res["uyarilar"])
-    assert res["ayar_degisiklikleri"]["export_dir"].endswith("Outlook-Sync")
+    assert "export_dir" not in res.get("ayar_degisiklikleri", {})                  # G:\ bu bilgisayarda yok
+    assert any("bu bilgisayarda yok" in u for u in res["uyarilar"])
     profs = {p["name"]: p for p in c.profiles.list()}
     assert profs["Kaya Çimento"]["matter_id"] == kaya                      # mevcut dosya adla bulundu
     assert profs["AP Moller"]["matter_id"] is None and not profs["AP Moller"]["enabled"]

@@ -329,3 +329,24 @@ def test_no_source_selected_message(tmp_path):
     cfg.app.mail_source = "yok"
     with pytest.raises(RuntimeError, match="kaynağı seçilmedi"):
         App(cfg).sync_now()
+
+
+def test_pick_folder_windows(monkeypatch):
+    import subprocess
+    from dosyamasasi import pickers
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["env"] = kw["env"]
+        return subprocess.CompletedProcess(cmd, 0, "C:\\Users\\Elif\\Google Drive\\Outlook-Sync\r\n".encode("utf-8"), b"")
+    monkeypatch.setattr(pickers.sys, "platform", "win32")
+    monkeypatch.setattr(pickers.subprocess, "run", fake_run)
+    assert pickers.pick_folder("Seçin", "C:\\") == "C:\\Users\\Elif\\Google Drive\\Outlook-Sync"
+    assert seen["env"]["DM_TITLE"] == "Seçin"
+    monkeypatch.setattr(pickers.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, b"", b""))
+    assert pickers.pick_folder() is None                      # vazgeçildi
+
+
+def test_import_skips_missing_output_dir(core):
+    res = core.import_sync_config(b'{"settings": {"output_dir": "Q:\\\\Yok\\\\Outlook-Sync"}, "profiles": []}')
+    assert any("bu bilgisayarda yok" in u for u in res["uyarilar"]) and not core.cfg.app.export_dir
