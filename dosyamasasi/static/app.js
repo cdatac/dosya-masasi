@@ -1032,11 +1032,11 @@ const SETTINGS_FORM = [
     ['microsoft', 'tenant_id', 'Kiracı kimliği (Tenant ID)', '00000000-0000-…'],
     ['microsoft', 'client_id', 'Uygulama (istemci) kimliği', '00000000-0000-…'],
   ]],
-  ['Gemini Enterprise', [
-    ['google', 'project_id', 'Google Cloud proje kimliği', 'buro-ai'],
+  ['Gemini (Google Cloud projesi — Vertex AI; Workspace Gemini aboneliği yetmez)', [
+    ['google', 'project_id', 'Google Cloud proje kimliği (e-posta değil; ör. elig-dosya-masasi)', 'elig-dosya-masasi'],
     ['google', 'mode', 'Giriş yöntemi', '', [['oauth', 'Google hesabıyla (OAuth)'], ['wif', 'Microsoft hesabıyla tek giriş (WIF)']]],
-    ['google', 'client_id', 'OAuth istemci kimliği (Masaüstü uygulaması)', '…apps.googleusercontent.com'],
-    ['google', 'client_secret', 'OAuth istemci gizli anahtarı', '', null, 'password'],
+    ['google', 'client_id', 'OAuth istemci kimliği (Desktop app; …apps.googleusercontent.com)', '123456789012-abc….apps.googleusercontent.com'],
+    ['google', 'client_secret', 'OAuth istemci gizli anahtarı (GOCSPX-…; parolanız değil)', 'GOCSPX-…', null, 'password'],
     ['google', 'workforce_pool', 'Workforce havuzu (yalnızca WIF)'],
     ['google', 'workforce_provider', 'Workforce sağlayıcısı (yalnızca WIF)'],
     ['google', 'location', 'Konum', 'global'],

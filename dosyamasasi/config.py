@@ -192,6 +192,13 @@ def save_config(cfg: Config, changes: dict, path: str | None = None) -> str:
                 v = v.strip().strip('"\'').strip()
             if sec == "google" and k == "client_id" and v:
                 check_google_client_id(v)
+            if sec == "google" and k == "project_id" and v and not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", v):
+                raise ValueError("Google Cloud proje kimliği küçük harf, rakam ve tireden oluşur (ör. elig-dosya-masasi)"
+                                 + (" — e-posta adresi değil." if "@" in v else ".")
+                                 + " Google Cloud konsolunda proje seçicide “ID” sütunundaki değerdir.")
+            if sec == "google" and k == "client_secret" and v and "@" in v:
+                raise ValueError("OAuth istemci gizli anahtarı bir e-posta ya da parola değildir; Google Cloud'da istemciyi "
+                                 "oluştururken verilen “GOCSPX-…” değeridir. Google hesabınızın parolasını buraya yazmayın.")
             if sec == "google" and k == "mode" and v not in ("oauth", "wif"):
                 raise ValueError("mode 'oauth' ya da 'wif' olmalı")
             setattr(obj, k, v)

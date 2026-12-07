@@ -186,7 +186,7 @@ def test_settings_roundtrip_and_live_reload(tmp_path):
     assert not core.ms.configured
     r = core.save_settings({"microsoft": {"tenant_id": "t", "client_id": "c"},
                             "app": {"firm_domains": "buro.av.tr, b.com", "auto_link_threshold": "0.8"},
-                            "google": {"project_id": "p", "client_id": " 123456789012-abcdefghij123.apps.googleusercontent.com ", "mode": "oauth"}})
+                            "google": {"project_id": "proje-1", "client_id": " 123456789012-abcdefghij123.apps.googleusercontent.com ", "mode": "oauth"}})
     assert core.ms.configured and core.google.configured and core.desk.cfg.app.auto_link_threshold == 0.8
     assert not r["restart_required"] and "buro.av.tr" in r["values"]["app"]["firm_domains"]
     from dosyamasasi.config import load_config
@@ -215,3 +215,16 @@ def test_google_client_id_format():
     for bad, hint in [("AIzaSyD-xxxx", "API anahtarı"), ("123456789012", "proje numarası"), ("elig-gemini", "proje ya da uygulama")]:
         with pytest.raises(ValueError, match=hint):
             check_google_client_id(bad)
+
+
+def test_google_settings_reject_email_and_password(tmp_path):
+    import pytest
+    from dosyamasasi.app import App
+    from dosyamasasi.config import Config
+    cfg = Config(); cfg.app.data_dir = str(tmp_path); cfg.source = str(tmp_path / "config.toml")
+    c = App(cfg)
+    with pytest.raises(ValueError, match="e-posta adresi değil"):
+        c.save_settings({"google": {"project_id": "harun.gunduz@elig.com"}})
+    with pytest.raises(ValueError, match="parolasını"):
+        c.save_settings({"google": {"client_secret": "harun.gunduz@elig.com"}})
+    c.save_settings({"google": {"project_id": "elig-dosya-masasi"}})
