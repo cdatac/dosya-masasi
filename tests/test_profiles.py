@@ -153,7 +153,7 @@ def test_markdown_export(tmp_path):
     v = out / "B&D--Weil-Phoenix-Non FF JV- Vitol"
     assert list((v / "attachments").rglob("*SPA draft.docx"))
     assert "SPA draft.docx" in (v / "ALL_THREADS.md").read_text("utf-8")
-    (v / "notlarim.md").write_text("avukatın kendi notu")                  # bizim olmayan dosya korunur
+    (v / "notlarim.md").write_text("avukatın kendi notu", "utf-8")                  # bizim olmayan dosya korunur
     manifest = json.loads((v / ".dosyamasasi.json").read_text("utf-8"))
     assert "INDEX.md" in manifest["files"]
     # ileti başka dosyaya taşınınca eski zincir dosyası silinir, kullanıcı dosyası kalır
