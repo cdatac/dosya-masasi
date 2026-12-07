@@ -27,6 +27,8 @@ OL_SENT, OL_INBOX, OL_CALENDAR = 5, 6, 9
 OL_MAIL_ITEM, OL_APPOINTMENT = 43, 1
 OL_BY_VALUE = 1
 FOLDER_IDS = {"inbox": OL_INBOX, "sentitems": OL_SENT, "gelen": OL_INBOX, "giden": OL_SENT}
+INBOX_NAMES = {"inbox", "gelen kutusu", "gelen"}
+SENT_NAMES = {"sent", "sent items", "sentitems", "gönderilmiş öğeler", "gonderilmis ogeler"}
 PROP = "http://schemas.microsoft.com/mapi/proptag/"
 PR_MESSAGE_ID = PROP + "0x1035001F"
 PR_IN_REPLY_TO = PROP + "0x1042001F"
@@ -119,24 +121,54 @@ class OutlookDesktop:
         raise OutlookError(f"Outlook'ta “{self.store}” adlı posta kutusu bulunamadı")
 
     def folder(self, ns, name: str):
-        st = self._store_obj(ns)
-        fid = FOLDER_IDS.get(name.lower())
+        """Klasör tanımını çözer. 'inbox' / 'sentitems' kısa adları; 'Inbox\\Müvekkil' ya da
+        'Gelen Kutusu/Müvekkil' gibi yollar. Klasör adında '/' geçebildiği için (ör. 'Edith/Rialto')
+        her seviyede en uzun eşleşen ad denenir."""
+        fid = FOLDER_IDS.get(name.lower().strip())
         if fid:
-            return st.GetDefaultFolder(fid) if st else ns.GetDefaultFolder(fid)
-        # "Gelen Kutusu/Müvekkiller" gibi yol: posta kutusunun kökünden aranır
-        root = st.GetRootFolder() if st else ns.GetDefaultFolder(OL_INBOX).Parent
-        cur = root
-        for part in [p for p in re.split(r"[\\/]", name) if p]:
-            nxt = None
-            for i in range(1, cur.Folders.Count + 1):
-                f = cur.Folders.Item(i)
-                if str(f.Name).lower() == part.lower():
-                    nxt = f
-                    break
-            if nxt is None:
-                raise OutlookError(f"Outlook klasörü bulunamadı: {name}")
-            cur = nxt
-        return cur
+            return self._default(ns, fid)
+        toks = [t for t in re.split(r"(\\+|/)", name.strip()) if t != ""]
+        names, seps = toks[0::2], toks[1::2]
+        if not names:
+            raise OutlookError(f"Outlook klasörü bulunamadı: {name}")
+        starts = []
+        first = names[0].strip().lower()
+        if first in INBOX_NAMES:
+            starts.append((self._default(ns, OL_INBOX), 1))
+        elif first in SENT_NAMES:
+            starts.append((self._default(ns, OL_SENT), 1))
+        else:
+            root = self._root(ns)
+            starts += [(root, 0), (self._default(ns, OL_INBOX), 0)]   # kökte yoksa Gelen Kutusu altında
+        for base, i in starts:
+            f = _walk(base, names, seps, i)
+            if f is not None:
+                return f
+        raise OutlookError(f"Outlook klasörü bulunamadı: {name}")
+
+    def _default(self, ns, fid):
+        st = self._store_obj(ns)
+        return st.GetDefaultFolder(fid) if st else ns.GetDefaultFolder(fid)
+
+    def _root(self, ns):
+        st = self._store_obj(ns)
+        return st.GetRootFolder() if st else ns.GetDefaultFolder(OL_INBOX).Parent
+
+    def folder_tree(self, depth: int = 4) -> list[str]:
+        """Profil tanımlarken seçim için posta kutusundaki klasör yolları."""
+        out: list[str] = []
+        with _lock:
+            ns = self._ns()
+
+            def rec(f, prefix, d):
+                for i in range(1, f.Folders.Count + 1):
+                    c = f.Folders.Item(i)
+                    path = f"{prefix}\\{c.Name}" if prefix else str(c.Name)
+                    out.append(path)
+                    if d < depth:
+                        rec(c, path, d + 1)
+            rec(self._root(ns), "", 1)
+        return out[:3000]
 
     def check(self) -> dict:
         """Bağlantıyı dener: hesap ve klasörleri döner."""
@@ -154,28 +186,48 @@ class OutlookDesktop:
 
     # ------------------------------------------------------------ okuma
     def fetch(self, folder_name: str, since: datetime, limit: int = 5000) -> list[dict]:
-        """`since` sonrası gelen iletileri yeniden eskiye doğru okur (tarih biçimi yerel ayara bağlı
-        Restrict yerine sıralı gezinme kullanılır)."""
-        out: list[dict] = []
-        since_iso = since.astimezone().replace(microsecond=0).isoformat()
+        """`since` sonrası gelen iletileri yeniden eskiye doğru okur."""
         with _lock:
             ns = self._ns()
-            items = self.folder(ns, folder_name).Items
+            return self._read(self.folder(ns, folder_name), since, f"outlook:{folder_name}", True, limit)
+
+    def fetch_profile(self, spec: str, include_subfolders: bool, since: datetime, origin: str,
+                      attachments: bool = True, limit: int = 5000) -> tuple[list[dict], list[str]]:
+        """Profil klasörünü (ve istenirse alt klasörlerini) okur. (iletiler, okunan klasör yolları)."""
+        with _lock:
+            ns = self._ns()
+            base = self.folder(ns, spec)
+            folders = [base] + (_descendants(base) if include_subfolders else [])
+            out, paths = [], []
+            for f in folders:
+                path = str(getattr(f, "FolderPath", "") or getattr(f, "Name", ""))
+                paths.append(path)
+                out += self._read(f, since, f"{origin}|{path}", attachments, limit)
+            return out, paths
+
+    def _read(self, folder, since: datetime, origin: str, attachments: bool, limit: int) -> list[dict]:
+        # Tarih biçimi yerel ayara bağlı Restrict yerine sıralı gezinme
+        out: list[dict] = []
+        since_iso = since.astimezone().replace(microsecond=0).isoformat()
+        items = folder.Items
+        try:
             items.Sort("[ReceivedTime]", True)
-            it = items.GetFirst()
-            while it is not None and len(out) < limit:
-                try:
-                    if int(getattr(it, "Class", 0)) == OL_MAIL_ITEM:
-                        when = _local_iso(getattr(it, "ReceivedTime", None)) or _local_iso(getattr(it, "SentOn", None))
-                        if when and when < since_iso:
-                            break
-                        out.append(self.to_message(it, folder_name))
-                except Exception as e:      # tek bozuk ileti eşitlemeyi durdurmasın
-                    log.warning("Outlook iletisi okunamadı: %s", e)
-                it = items.GetNext()
+        except Exception:
+            pass
+        it = items.GetFirst()
+        while it is not None and len(out) < limit:
+            try:
+                if int(getattr(it, "Class", 0)) == OL_MAIL_ITEM:
+                    when = _local_iso(getattr(it, "ReceivedTime", None)) or _local_iso(getattr(it, "SentOn", None))
+                    if when and when < since_iso:
+                        break
+                    out.append(self.to_message(it, origin, attachments))
+            except Exception as e:      # tek bozuk ileti eşitlemeyi durdurmasın
+                log.warning("Outlook iletisi okunamadı: %s", e)
+            it = items.GetNext()
         return out
 
-    def to_message(self, it, folder_name: str = "") -> dict:
+    def to_message(self, it, origin: str = "outlook", attachments: bool = True) -> dict:
         headers = _prop(it, PR_HEADERS)
         sender_type = str(getattr(it, "SenderEmailType", "") or "").upper()
         from_addr = str(getattr(it, "SenderEmailAddress", "") or "")
@@ -208,9 +260,9 @@ class OutlookDesktop:
             "from_name": str(getattr(it, "SenderName", "") or ""), "from_addr": from_addr.lower(),
             "to_addrs": [a for a in to if a], "cc_addrs": [a for a in cc if a],
             "sent_at": _local_iso(getattr(it, "ReceivedTime", None)) or _local_iso(getattr(it, "SentOn", None)),
-            "body_text": body, "attachments": self._attachments(it),
+            "body_text": body, "attachments": self._attachments(it) if attachments else [],
             "bulk": bool(_header(headers, "List-Unsubscribe")),
-            "origin": f"outlook:{folder_name}", "source": "outlook",
+            "origin": origin, "source": "outlook",
         })
 
     def _attachments(self, it) -> list[dict]:
@@ -270,6 +322,37 @@ class OutlookDesktop:
             return str(getattr(appt, "EntryID", "") or "")
 
 
+def _children(f) -> list:
+    try:
+        return [f.Folders.Item(i) for i in range(1, f.Folders.Count + 1)]
+    except Exception:
+        return []
+
+
+def _walk(base, names: list[str], seps: list[str], i: int):
+    if i >= len(names):
+        return base
+    kids = {str(c.Name).strip().casefold(): c for c in _children(base)}
+    for j in range(len(names), i, -1):              # en uzun ad önce: 'Edith/Rialto' tek klasör olabilir
+        cand = "".join(n + (seps[k] if k < j - 1 else "") for k, n in enumerate(names) if i <= k < j)
+        c = kids.get(cand.strip().casefold())
+        if c is not None:
+            r = _walk(c, names, seps, j)
+            if r is not None:
+                return r
+    return None
+
+
+def _descendants(f, depth: int = 6) -> list:
+    out = []
+    if depth <= 0:
+        return out
+    for c in _children(f):
+        out.append(c)
+        out += _descendants(c, depth - 1)
+    return out
+
+
 def _store_smtp(st) -> str:
     try:
         return str(st.DisplayName)          # Outlook'ta posta kutusu adı genellikle e-posta adresidir
@@ -277,25 +360,59 @@ def _store_smtp(st) -> str:
         return ""
 
 
+LIVE_DAYS = 14      # bundan eski iletiler arşiv kipinde işlenir (süre çıkarılmaz, Gemini özeti yapılmaz)
+
+
+def _process(desk, msgs: list[dict], stats: dict, label: str, profile: dict | None = None) -> str:
+    n, newest = 0, ""
+    live_from = (datetime.now(timezone.utc) - timedelta(days=LIVE_DAYS)).astimezone().isoformat()
+    for m in reversed(msgs):                            # eskiden yeniye: zincirler doğru kurulsun
+        eid, new = desk.ingest(m)
+        if new:
+            n += 1
+            desk.route(eid, "live" if (m.get("sent_at") or "") >= live_from else "archive")
+            stats["yonlendirilen"] += 1
+        elif profile:
+            # İleti Gelen Kutusu'ndan alındıktan sonra avukat onu dosya klasörüne taşımış olabilir
+            e = desk.db.one("SELECT matter_id, link_method FROM emails WHERE id=?", [eid])
+            if e and e["matter_id"] != profile["matter_id"] and not (e["link_method"] or "").startswith("avukat"):
+                desk.link(eid, profile["matter_id"], f"kural: Outlook klasörü ({profile['name']})", 0.99,
+                          whole_thread=False)
+                stats["tasinan"] = stats.get("tasinan", 0) + 1
+        if m.get("sent_at") and m["sent_at"] > newest:
+            newest = m["sent_at"]
+    stats["klasor"][label] = stats["klasor"].get(label, 0) + n
+    stats["yeni"] += n
+    return newest
+
+
 def sync_outlook(ol: OutlookDesktop, desk, folders: list[str], since_days: int) -> dict:
-    """Klasörleri artımlı okur: her klasör için son görülen tarih saklanır (10 dk örtüşmeyle)."""
-    stats = {"yeni": 0, "yonlendirilen": 0, "klasor": {}}
+    """Önce dosya profillerinin klasörleri, sonra genel klasörler (Gelen / Gönderilmiş) artımlı okunur.
+    Her klasör için son görülen tarih saklanır (10 dk örtüşmeyle)."""
+    from .profiles import effective_folders
+    stats = {"yeni": 0, "yonlendirilen": 0, "klasor": {}, "hatalar": []}
     now = datetime.now(timezone.utc)
-    for folder in folders:
-        key = f"outlook:{(ol.store or 'varsayilan').lower()}:{folder}"
+    store = (ol.store or "varsayilan").lower()
+
+    def since_for(key: str, days: int) -> datetime:
         last = desk.db.kv_get(key)
-        since = (datetime.fromisoformat(last) - timedelta(minutes=10)) if last else now - timedelta(days=since_days)
-        msgs = ol.fetch(folder, since)
-        n, newest = 0, last or ""
-        for m in reversed(msgs):                        # eskiden yeniye: zincirler doğru kurulsun
-            eid, new = desk.ingest(m)
-            if new:
-                n += 1
-                desk.route(eid, "live")
-                stats["yonlendirilen"] += 1
-            if m.get("sent_at") and m["sent_at"] > newest:
-                newest = m["sent_at"]
-        stats["klasor"][folder] = n
-        stats["yeni"] += n
-        desk.db.kv_set(key, newest or now.isoformat())
+        return (datetime.fromisoformat(last) - timedelta(minutes=10)) if last else now - timedelta(days=days)
+
+    for p in desk.profiles.list(enabled_only=True):
+        use, _ = effective_folders(p)
+        for spec in use:
+            key = f"outlook:{store}:profil:{p['id']}:{spec.lower()}"
+            try:
+                msgs, _paths = ol.fetch_profile(spec, p["include_subfolders"], since_for(key, p["days_back"]),
+                                                f"outlook-profil:{p['id']}", p["include_attachments"])
+            except Exception as e:
+                stats["hatalar"].append(f"{p['name']}: {e}")
+                continue
+            newest = _process(desk, msgs, stats, f"{p['name']}", p)
+            desk.db.kv_set(key, newest or desk.db.kv_get(key) or now.isoformat())
+    for folder in folders:
+        key = f"outlook:{store}:{folder}"
+        msgs = ol.fetch(folder, since_for(key, since_days))
+        newest = _process(desk, msgs, stats, folder)
+        desk.db.kv_set(key, newest or desk.db.kv_get(key) or now.isoformat())
     return stats

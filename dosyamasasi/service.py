@@ -21,6 +21,7 @@ from typing import Callable
 
 from .config import Config
 from .db import Database, now_iso
+from .profiles import Profiles
 from .mailparse import attachment_text, domain_of, tr_lower
 from .search import BM25, tokens
 
@@ -135,6 +136,7 @@ class Desk:
         self.kurum_re = re.compile(cfg.app.kurum_no_pattern)
         self.attach_dir = cfg.app.data_path / "ekler"
         self._create_lock = threading.Lock()
+        self.profiles = Profiles(db)
 
     # ================================================================ alım
     def ingest(self, m: dict) -> tuple[int, bool]:
@@ -216,6 +218,10 @@ class Desk:
     def rule_match(self, e: dict) -> tuple[int, str, float] | None:
         text = f"{e['subject']}\n{(e.get('clean_text') or '')[:4000]}"
 
+        prof = self.profiles.by_origin(e.get("origin") or "")
+        if prof:
+            return prof["matter_id"], f"kural: Outlook klasörü ({prof['name']})", 0.99
+
         codes = {f"{a}/{b}" for a, b in self.code_re.findall(text)} if self.code_re.groups >= 2 \
             else set(self.code_re.findall(text))
         hits = {r["id"] for c in codes for r in self.db.query("SELECT id FROM matters WHERE code=?", [c])}
@@ -226,6 +232,13 @@ class Desk:
         hits = {r["id"] for n in nums for r in self.db.query("SELECT id FROM matters WHERE kurum_no=?", [n])}
         if len(hits) == 1:
             return hits.pop(), "kural: Kurum dosya no", 0.97
+
+        addrs = [a for a in [e.get("from_addr") or ""] + (e.get("to_addrs") or "").split(",") +
+                 (e.get("cc_addrs") or "").split(",") if a]
+        prof = self.profiles.filter_match(addrs, f"{e['subject']}\n{e.get('body_text') or ''}",
+                                          set(self._open_matter_ids()))
+        if prof:
+            return prof["matter_id"], f"kural: müvekkil profili ({prof['name']})", 0.95
 
         r = self.db.one("SELECT matter_id FROM emails WHERE thread_key=? AND matter_id IS NOT NULL AND id<>? "
                         "ORDER BY sent_at DESC LIMIT 1", [e["thread_key"], e["id"]])

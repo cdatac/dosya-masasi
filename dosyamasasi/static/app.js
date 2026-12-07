@@ -303,7 +303,8 @@ function bindKanban() {
 
 // ---------------------------------------------------------------- 2 · Dosya sayfası
 async function viewMatter(id) {
-  const d = await api(`/api/matters/${id}`);
+  const [d, pr] = await Promise.all([api(`/api/matters/${id}`), api('/api/profiles').catch(() => ({ profiles: [] }))]);
+  const myProfiles = pr.profiles.filter((p) => p.matter_id === +id);
   const m = d.matter;
   const next = d.deadlines.find((x) => x.status === 'onayli' && x.days_left >= 0);
   const c = next ? dueChip(next.days_left) : null;
@@ -319,7 +320,8 @@ async function viewMatter(id) {
         <h1 style="margin:0;font-size:26px;font-weight:800;letter-spacing:-.02em">${esc(m.title)}</h1></div>
       ${next ? `<div class="${c.cls}" style="border-radius:12px;padding:10px 14px;min-width:210px"><div style="font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.06em">Sıradaki süre</div>
         <div style="font-family:Manrope;font-size:17px;font-weight:800;margin-top:2px">${c.big} ${c.small} · ${trDate(next.due_date)}</div><div style="font-size:12.5px">${esc(next.title)}</div></div>` : ''}
-      <div class="chips"><a class="btn sm ${m.matter_type === 'birlesme_devralma' ? 'pri' : ''}" href="#/bildirim/${m.id}">Bildirim çalışma alanı →</a><button class="btn sm" id="edit">Düzenle</button></div>
+      <div class="chips"><a class="btn sm ${m.matter_type === 'birlesme_devralma' ? 'pri' : ''}" href="#/bildirim/${m.id}">Bildirim çalışma alanı →</a>
+        ${state.status?.export_dir ? '<button class="btn sm" id="mdexp" title="Yazışmaları NotebookLM için Markdown olarak dışa aktar">Markdown\'a aktar</button>' : ''}<button class="btn sm" id="edit">Düzenle</button></div>
     </div>
     <div class="kv">
       <div><div class="k">Müvekkil</div><div class="v">${esc(m.client || '—')}</div></div>
@@ -327,10 +329,11 @@ async function viewMatter(id) {
       <div><div class="k">Kurum dosya no</div><div class="v">${esc(m.kurum_no || '—')}</div></div>
       <div><div class="k">Sorumlu</div><div class="v">${esc(m.responsible || '—')}</div></div>
       <div><div class="k">Açılış</div><div class="v">${trDate(m.opened_at)}</div></div>
+      ${myProfiles.length ? `<div><div class="k">Outlook profili</div><div class="v">${myProfiles.map((p) => `${esc(p.name)}${p.enabled ? '' : ' (kapalı)'} <span class="sub">· ${esc(p.folders.join(', ') || 'filtre')}</span>`).join('<br>')}</div></div>` : ''}
     </div></section>
   <div class="cols">
     <section class="card c3" style="padding:0;overflow:hidden;gap:0">
-      <div class="tabs" role="tablist">${[['kronoloji', `Kronoloji (${d.emails.length})`], ['belgeler', `Belgeler (${d.attachments.length})`], ['sureler', `Süreler (${d.deadlines.length})`], ['bilgi', 'Yapılandırılmış bilgi']]
+      <div class="tabs" role="tablist">${[['kronoloji', `Kronoloji (${d.emails.length})`], ['belgeler', `Belgeler (${d.attachments.length})`], ['sureler', `Süreler (${d.deadlines.length})`], ['bilgi', 'Yapılandırılmış bilgi'], ['yanit', 'Yanıt taslağı']]
         .map(([k, v]) => `<button role="tab" data-tab="${k}" class="${state.matterTab === k ? 'on' : ''}">${v}</button>`).join('')}</div>
       <div id="tab" style="padding:4px 24px 20px"></div>
     </section>
@@ -347,7 +350,7 @@ async function viewMatter(id) {
     if (t === 'kronoloji') tabEl.innerHTML = d.emails.map((e) => `<div class="tl"><div class="d">${trDate(e.sent_at, true)}</div>
       <div style="flex:1;min-width:0"><div class="chips sub"><span class="tag t-${esc(e.email_type)}">${esc(e.type_label || 'E-posta')}</span><span>${esc(e.from_name || e.from_addr)}</span>${e.source === 'archive' ? '<span>· arşiv</span>' : ''}</div>
       <div class="txt" style="margin-top:4px"><b style="font-weight:600">${esc(e.subject)}</b><br>${esc(e.summary || e.preview.slice(0, 280))}</div>
-      <a href="#" data-email="${e.id}" class="sub">Orijinali aç</a></div></div>`).join('') || '<div class="empty">Bu dosyaya bağlı ileti yok.</div>';
+      <div class="chips sub"><a href="#" data-email="${e.id}">Orijinali aç</a>${e.direction !== 'out' ? ` · <a href="#" data-reply="${e.id}">Yanıt taslağı</a>` : ''}</div></div></div>`).join('') || '<div class="empty">Bu dosyaya bağlı ileti yok.</div>';
     if (t === 'belgeler') tabEl.innerHTML = d.attachments.map((a) => `<div class="row"><div class="tag" style="width:52px;text-align:center">${esc((a.filename.split('.').pop() || '').toUpperCase().slice(0, 4))}</div>
       <div style="flex:1;min-width:0"><a href="#" data-dl="${a.id}" style="font-weight:600;color:var(--ink)">${esc(a.filename)}</a><div class="meta">${esc(a.from_name || a.from_addr)} · ${trDate(a.sent_at)}</div></div>
       <span class="tag">${a.versions > 1 ? `${a.versions} sürüm` : 'tek sürüm'}</span></div>`).join('') || '<div class="empty">Ek yok.</div>';
@@ -364,6 +367,8 @@ async function viewMatter(id) {
           <div style="font-weight:600;margin-top:4px">${esc(f.value || '—')}</div></div>`; }).join('')}</div>` : '<div class="empty">Henüz çıkarım yapılmadı.</div>'}`;
       document.getElementById('extract').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'Çıkarılıyor…'; try { await post(`/api/matters/${id}/extract`); viewMatter(id); } catch (er) { toast(er.message); e.target.disabled = false; } };
     }
+    if (t === 'yanit') renderReply(tabEl, id, d);
+    tabEl.querySelectorAll('[data-reply]').forEach((l) => l.onclick = (ev) => { ev.preventDefault(); state.replyEmail = +l.dataset.reply; state.replyOut = null; state.matterTab = 'yanit'; document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x.dataset.tab === 'yanit')); renderTab(); });
     tabEl.querySelectorAll('[data-dl]').forEach((l) => l.onclick = (ev) => { ev.preventDefault(); download(l.dataset.dl, l.textContent); });
     const addd = document.getElementById('addd');
     if (addd) addd.onsubmit = async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); const r = await post('/api/deadlines', { ...f, matter_id: +id }); toast(r.outlook_event_id ? 'Süre eklendi ve Outlook takvimine yazıldı' : 'Süre eklendi'); viewMatter(id); };
@@ -374,6 +379,8 @@ async function viewMatter(id) {
   document.getElementById('stage').onchange = async (e) => { await api(`/api/matters/${id}`, { method: 'PATCH', body: JSON.stringify({ stage: e.target.value }) }); toast('Aşama güncellendi'); };
   const v = document.getElementById('verify'); if (v) v.onclick = async () => { await api(`/api/matters/${id}`, { method: 'PATCH', body: JSON.stringify({ verify: true }) }); viewMatter(id); };
   document.getElementById('edit').onclick = () => editMatterModal(m);
+  const mx = document.getElementById('mdexp');
+  if (mx) mx.onclick = () => busy(mx, 'Aktarılıyor…', async () => { const r = await post(`/api/matters/${id}/export`); toast(`${r.threads} yazışma zinciri aktarıldı → ${r.folder}`); });
   const chat = document.getElementById('chat');
   document.getElementById('askm').onsubmit = async (e) => {
     e.preventDefault(); const inp = document.getElementById('mq2'); const q = inp.value.trim(); if (!q) return; inp.value = '';
@@ -381,6 +388,49 @@ async function viewMatter(id) {
     try { const r = await post(`/api/matters/${id}/ask`, { q }); document.getElementById('pending').outerHTML = answerHtml(r); bindEmailLinks(chat); }
     catch (er) { document.getElementById('pending').outerHTML = `<div class="bubble">${esc(er.message)}</div>`; }
   };
+}
+const CONS = { uyumlu: ['t-ok', 'Uyumlu'], celiski_riski: ['t-urg', 'Çelişki riski'], eksik_vakia: ['t-soon', 'Eksik vakıa'] };
+function lintHtml(items) {
+  if (!items.length) return '<div class="tag t-ok">Üslup denetiminde sorun bulunmadı</div>';
+  return items.map((x) => `<div class="row" style="padding:6px 0"><span class="tag ${x.level === 'hata' ? 't-urg' : 't-soon'}">${x.level === 'hata' ? 'kural' : 'dikkat'}</span>
+    <div style="flex:1">${esc(x.message)}${x.match ? ` <span class="sub">· “${esc(x.match)}”</span>` : ''}</div></div>`).join('');
+}
+function renderReply(el, mid, d) {
+  const em = state.replyEmail ? d.emails.find((e) => e.id === state.replyEmail) : null;
+  const r = state.replyOut && state.replyOut.mid === +mid ? state.replyOut : null;
+  el.innerHTML = `<div style="display:flex;flex-direction:column;gap:12px;padding-top:14px">
+    <div class="sub" style="line-height:1.5">Taslak, büronun yazışma kurallarına (Bağlantılar → Büro yazışma kuralları), bu dosyanın önceki yazışmalarına ve ofis standartları dosyasına dayanır. Gönderilmez; kopyalayıp Outlook'ta kullanırsınız.</div>
+    ${em ? `<div class="card" style="padding:12px 14px;gap:4px;background:#F7F8FB"><div class="chips sub"><span style="flex:1">Yanıtlanacak ileti · ${trDate(em.sent_at, true)} · ${esc(em.from_name || em.from_addr)}</span><a href="#" id="rclr">kaldır</a></div><b style="font-weight:600">${esc(em.subject)}</b></div>`
+      : `<label class="field">Müvekkil sorusu<textarea id="rq" rows="5" placeholder="Soruyu buraya yapıştırın ya da Kronoloji'de bir iletinin altındaki “Yanıt taslağı” bağlantısını kullanın.">${esc(state.replyQ || '')}</textarea></label>`}
+    <label class="field">Yanıtın içeriği için notlarınız (isteğe bağlı)<textarea id="rn" rows="3" placeholder="Örn. bildirim gerekmediği görüşündeyiz; ek bilgi için 10 iş günü öneriyoruz.">${esc(state.replyNotes || '')}</textarea></label>
+    <div class="chips"><button class="btn pri" id="rgo">${r ? 'Yeniden hazırla' : 'Gemini ile taslak hazırla'}</button></div>
+    ${r ? `
+    <h3 style="margin:10px 0 0">1 · Tutarlılık ve risk özeti</h3>
+    ${r.consistency.map((c) => `<div class="row" style="padding:6px 0"><span class="tag ${CONS[c.kind]?.[0] || ''}">${CONS[c.kind]?.[1] || esc(c.kind)}</span><div style="flex:1">${esc(c.point)}
+      ${c.source ? `<a href="#" data-email="${c.source.email_id}" class="sub"> · ${esc(c.source.kaynak)}, ${esc(c.source.date)}</a>` : '<span class="sub"> · kaynak yok</span>'}</div></div>`).join('') || '<div class="sub">Madde yok.</div>'}
+    <h3 style="margin:10px 0 0">2 · Taslak <span class="sub" style="font-weight:400">· ${r.language === 'en' ? 'İngilizce' : 'Türkçe'}${r.custom_rules ? '' : ' · <b>büro kuralları yüklenmedi, varsayılan kurallar kullanıldı</b>'}</span></h3>
+    <label class="field">Konu<input id="rsub" value="${esc(r.subject)}"></label>
+    <textarea id="rbody" rows="16" style="font:inherit;font-size:13.5px;line-height:1.55;border:1px solid #D5DAE5;border-radius:10px;padding:12px">${esc(r.body)}</textarea>
+    <div class="chips"><button class="btn sm" id="rcopy">Kopyala</button><button class="btn sm" id="rlint">Üslubu yeniden denetle</button></div>
+    <div id="rlintbox">${lintHtml(r.lint)}</div>
+    <h3 style="margin:10px 0 0">3 · Doğrulama uyarısı</h3>
+    <div class="tag t-soon" style="white-space:normal;line-height:1.5;padding:8px 12px">${esc(r.verify_note)}</div>
+    ${r.to_verify.length ? `<div class="sub">Doğrulanacak atıflar:</div><ul style="margin:0">${r.to_verify.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <div class="sub">Kaynaklar: ${r.sources.map((s) => `<a href="#" data-email="${s.email_id}">[${s.n}] ${esc(s.date)} ${esc(s.subject)}</a>`).join(' · ')}</div>` : ''}
+  </div>`;
+  const rclr = document.getElementById('rclr'); if (rclr) rclr.onclick = (e) => { e.preventDefault(); state.replyEmail = null; renderReply(el, mid, d); };
+  document.getElementById('rgo').onclick = (ev) => busy(ev.target, 'Hazırlanıyor…', async () => {
+    const q = document.getElementById('rq')?.value || ''; const notes = document.getElementById('rn').value;
+    state.replyQ = q; state.replyNotes = notes;
+    const out = await post(`/api/matters/${mid}/reply-draft`, { question: q, email_id: em ? em.id : null, notes });
+    state.replyOut = { ...out, mid: +mid }; renderReply(el, mid, d);
+  });
+  if (r) {
+    document.getElementById('rcopy').onclick = async () => { await navigator.clipboard.writeText(document.getElementById('rbody').value); toast('Taslak kopyalandı'); };
+    document.getElementById('rlint').onclick = async () => { const t = document.getElementById('rbody').value; state.replyOut.body = t;
+      const c = await post('/api/reply-check', { text: t, language: r.language, recipient_kind: r.recipient_kind }); document.getElementById('rlintbox').innerHTML = lintHtml(c.lint); };
+  }
+  bindEmailLinks(el);
 }
 function answerHtml(r) {
   const head = r.llm === false ? 'Gemini bağlı değil; en ilgili kaynaklar:' : esc(r.answer);
@@ -783,8 +833,116 @@ function bindMailCard(st) {
     viewConnections(); renderShell('baglanti');
   };
 }
+const INP = 'height:38px;border:1px solid #D5DAE5;border-radius:10px;padding:0 10px';
+function profilesCard(pr, st) {
+  const rows = pr.profiles.map((p) => `<tr>
+      <td><b style="font-weight:600">${esc(p.name)}</b>${p.role === 'standart' ? '<div class="tag t-acc" style="margin-top:3px">ofis standartları</div>' : ''}</td>
+      <td>${p.matter_id ? `<a href="#/dosya/${p.matter_id}">${esc(p.matter_code || '')} ${esc(p.matter_title || '')}</a>` : '<span class="sub">dosya yok</span>'}</td>
+      <td class="sub">${p.folders.filter((f) => !p.broad_folders.includes(f)).map(esc).join(' · ')}${p.include_subfolders && p.folders.length > p.broad_folders.length ? ' <i>(+ alt klasörler)</i>' : ''}
+        ${p.broad_folders.length ? (p.has_filter ? `<div>${esc(p.broad_folders.join(' · '))} <i>— filtreyle</i></div>` : `<div class="tag t-urg" style="white-space:normal">${esc(p.broad_folders.join(' · '))}: filtresiz genel klasör yok sayılır</div>`) : ''}</td>
+      <td class="sub">${esc([...p.email_domains, ...p.emails].join(', ') || '—')}${p.keywords.length ? `<br>“${esc(p.keywords.join('”, “'))}”` : ''}${(p.email_domains.length || p.emails.length) && p.keywords.length ? `<br>${p.match_mode === 'all' ? 'ikisi birden' : 'biri yeterli'}` : ''}</td>
+      <td class="sub" style="white-space:nowrap">${p.days_back} gün</td>
+      <td style="white-space:nowrap"><label class="sub"><input type="checkbox" data-pen="${p.id}" ${p.enabled ? 'checked' : ''}> etkin</label></td>
+      <td style="white-space:nowrap"><button class="btn sm ghost" data-ped="${p.id}">Düzenle</button><button class="btn sm ghost" data-pdel="${p.id}">Sil</button></td></tr>`).join('');
+  return `<section class="card" style="display:flex;flex-direction:column;gap:12px">
+    <div class="chips"><div style="flex:1"><div style="font-size:15.5px;font-weight:700">Müvekkil profilleri · Outlook klasörleri</div>
+      <div class="sub">Her profil bir dosyaya bağlanır. Profilin Outlook klasörlerindeki (ve alt klasörlerindeki) iletiler doğrudan o dosyaya gider; Gelen Kutusu ve Gönderilmiş Öğeler'deki iletiler alan adı, e-posta ve anahtar kelime filtreleriyle eşleştirilir.${st.mail.source !== 'outlook' ? ' <b>Klasör okuma yalnızca masaüstü Outlook kaynağında çalışır.</b>' : ''}</div></div>
+      <label class="btn sm" style="cursor:pointer">Outlook-Sync config.json içe aktar<input type="file" id="pimp" accept=".json" hidden></label>
+      <button class="btn sm pri" id="padd">+ Profil ekle</button></div>
+    ${pr.profiles.length ? `<div style="overflow:auto"><table class="tbl" style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr class="sub" style="text-align:left"><th>Profil</th><th>Dosya</th><th>Outlook klasörleri</th><th>Filtre</th><th>Geçmiş</th><th></th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : '<div class="empty">Henüz profil yok. Büronun Outlook-Sync aracını kullandıysanız config.json dosyasını içe aktarın.</div>'}
+  </section>`;
+}
+function profileModal(p, matters, folders) {
+  const opts = matters.map((m) => `<option value="${m.id}" ${p.matter_id === m.id ? 'selected' : ''}>${esc(m.code)} · ${esc(m.title)}</option>`).join('');
+  modal(`<h2 style="margin:0">${p.id ? 'Profili düzenle' : 'Yeni profil'}</h2>
+    <form id="pf" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+      <label class="field">Profil adı<input name="name" value="${esc(p.name || '')}" required></label>
+      <label class="field">Dosya<select name="matter_id"><option value="">— seçin —</option>${opts}</select></label>
+      <label class="field" style="grid-column:1/-1">Outlook klasörleri (her satıra bir tane; ör. Inbox\\Michelin-SR)<textarea name="folders" rows="3" list="olf">${esc((p.folders || []).join('\n'))}</textarea></label>
+      ${folders.length ? `<label class="field" style="grid-column:1/-1">Outlook'taki klasörlerden ekle<select id="olpick"><option value="">— klasör seçin —</option>${folders.map((f) => `<option>${esc(f)}</option>`).join('')}</select></label>` : ''}
+      <label class="field">Müvekkil alan adları (virgülle)<input name="email_domains" value="${esc((p.email_domains || []).join(', '))}" placeholder="firma.com, firma.com.tr"></label>
+      <label class="field">E-posta adresleri (virgülle)<input name="emails" value="${esc((p.emails || []).join(', '))}"></label>
+      <label class="field">Anahtar kelimeler (virgülle)<input name="keywords" value="${esc((p.keywords || []).join(', '))}"></label>
+      <label class="field">Eşleşme<select name="match_mode"><option value="all" ${p.match_mode !== 'any' ? 'selected' : ''}>Adres ve anahtar kelime birlikte</option><option value="any" ${p.match_mode === 'any' ? 'selected' : ''}>Biri yeterli</option></select></label>
+      <label class="field">Geçmiş (gün)<input name="days_back" type="number" min="1" value="${p.days_back || 180}"></label>
+      <label class="field">Rol<select name="role"><option value="dosya">Müvekkil / dosya</option><option value="standart" ${p.role === 'standart' ? 'selected' : ''}>Ofis talimatları ve emsal yazışmalar</option></select></label>
+      <label class="chips sub"><input type="checkbox" name="include_subfolders" ${p.include_subfolders !== false ? 'checked' : ''}> Alt klasörler dahil</label>
+      <label class="chips sub"><input type="checkbox" name="include_attachments" ${p.include_attachments !== false ? 'checked' : ''}> Ekleri al</label>
+      <label class="chips sub"><input type="checkbox" name="enabled" ${p.enabled !== false ? 'checked' : ''}> Etkin</label>
+      <div class="chips" style="grid-column:1/-1;justify-content:flex-end"><button class="btn" type="button" data-close>Vazgeç</button><button class="btn pri" type="submit">Kaydet</button></div>
+    </form>`, (box) => {
+    const pick = box.querySelector('#olpick');
+    if (pick) pick.onchange = () => { const ta = box.querySelector('[name=folders]'); if (pick.value) ta.value = (ta.value.trim() ? ta.value.trim() + '\n' : '') + pick.value; pick.value = ''; };
+    box.querySelector('#pf').onsubmit = async (e) => {
+      e.preventDefault(); const f = new FormData(e.target);
+      const body = { name: f.get('name'), matter_id: f.get('matter_id') ? +f.get('matter_id') : null, folders: f.get('folders'),
+        email_domains: f.get('email_domains'), emails: f.get('emails'), keywords: f.get('keywords'), match_mode: f.get('match_mode'),
+        days_back: +f.get('days_back'), role: f.get('role'), include_subfolders: !!f.get('include_subfolders'),
+        include_attachments: !!f.get('include_attachments'), enabled: !!f.get('enabled'), export_name: p.export_name || f.get('name') };
+      try { await post(p.id ? `/api/profiles/${p.id}` : '/api/profiles', body); closeModal(); toast('Profil kaydedildi'); viewConnections(); } catch (er) { toast(er.message); }
+    };
+  });
+}
+function bindProfiles(pr) {
+  const byId = Object.fromEntries(pr.profiles.map((p) => [p.id, p]));
+  const open = async (p) => {
+    const [ms, fo] = await Promise.all([api('/api/matters?status=tum').catch(() => ({ matters: [] })), api('/api/outlook/folders').catch(() => ({ folders: [] }))]);
+    profileModal(p, ms.matters || ms, fo.folders || []);
+  };
+  document.getElementById('padd').onclick = () => open({});
+  document.querySelectorAll('[data-ped]').forEach((b) => b.onclick = () => open(byId[b.dataset.ped]));
+  document.querySelectorAll('[data-pdel]').forEach((b) => b.onclick = async () => { if (!confirm(`“${byId[b.dataset.pdel].name}” profili silinsin mi? Dosya ve iletiler silinmez.`)) return; await post(`/api/profiles/${b.dataset.pdel}/delete`); viewConnections(); });
+  document.querySelectorAll('[data-pen]').forEach((c) => c.onchange = async () => { try { await post(`/api/profiles/${c.dataset.pen}`, { enabled: c.checked }); } catch (er) { toast(er.message); c.checked = !c.checked; } });
+  document.getElementById('pimp').onchange = async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const r = await uploadRaw('/api/profiles/import', file);
+      modal(`<h2 style="margin:0">Outlook-Sync profilleri içe aktarıldı</h2>
+        <div>Eklenen: ${r.eklenen.length} · güncellenen: ${r.guncellenen.length}${r.atlanan.length ? ` · atlanan: ${esc(r.atlanan.join(', '))}` : ''}</div>
+        ${r.yeni_dosyalar.length ? `<div>Açılan dosyalar (doğrulanmadı): ${esc(r.yeni_dosyalar.join(', '))}</div>` : ''}
+        ${r.ayar_degisiklikleri ? `<div class="sub">Ayarlar: ${esc(Object.entries(r.ayar_degisiklikleri).map(([k, v]) => `${k} = ${v}`).join(' · '))}</div>` : ''}
+        ${r.uyarilar.length ? `<ul>${r.uyarilar.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}
+        <div class="sub">İletiler bir sonraki eşitlemede (ya da “Şimdi eşitle” ile) profil klasörlerinden okunur.</div>
+        <div class="chips" style="justify-content:flex-end"><button class="btn pri" data-close>Tamam</button></div>`);
+      viewConnections();
+    } catch (er) { toast(er.message); }
+  };
+}
+function exportCard(st) {
+  const ex = st.export_last;
+  return `<section class="card" style="display:flex;flex-direction:column;gap:10px">
+    <div style="font-size:15.5px;font-weight:700">Markdown dışa aktarım · NotebookLM</div>
+    <div class="sub" style="line-height:1.5">Her eşitlemeden sonra yeni iletisi olan dosyaların yazışmaları seçilen klasöre yazılır: <code>INDEX.md</code>, <code>ALL_THREADS.md</code>, <code>threads\</code>, <code>attachments\</code> — Outlook-Sync aracıyla aynı düzen. Google Drive klasörü seçilirse NotebookLM kaynakları kendiliğinden güncellenir. Klasördeki başka dosyalara dokunulmaz.</div>
+    <form id="expf" class="chips"><input name="dir" value="${esc(st.export_dir || '')}" placeholder="Örn. G:\\Drive'ım\\Outlook-Sync" style="flex:1;min-width:280px;${INP}">
+      <label class="chips sub"><input type="checkbox" name="all" ${st.export_all_matters ? 'checked' : ''}> Tüm dosyalar (yalnızca profilliler değil)</label>
+      <button class="btn" type="submit">Kaydet</button>${st.export_dir ? '<button class="btn" type="button" id="expall">Şimdi tümünü aktar</button>' : ''}</form>
+    ${ex ? `<div class="sub">Son aktarım ${trDate(ex.at, true)} · ${ex.n} dosya${ex.errors?.length ? ` · <span style="color:var(--urg)">${esc(ex.errors.join('; '))}</span>` : ''}</div>` : ''}
+  </section>`;
+}
+function rulesCard(sr) {
+  return `<section class="card" style="display:flex;flex-direction:column;gap:10px">
+    <div class="chips"><div style="flex:1"><div style="font-size:15.5px;font-weight:700">Büro yazışma kuralları</div>
+      <div class="sub">Müvekkil yanıt taslakları bu kurallara göre yazılır (dosya sayfası → Yanıt taslağı). Antigravity / Gemini için hazırlanmış <code>AGENTS.md</code> dosyası doğrudan içe aktarılabilir.</div></div>
+      ${sr.custom ? '<span class="tag t-ok">Büro kuralları yüklü</span>' : '<span class="tag t-soon">Varsayılan kurallar</span>'}</div>
+    <div class="chips"><label class="btn sm" style="cursor:pointer">AGENTS.md içe aktar<input type="file" id="rimp" accept=".md,.txt" hidden></label>
+      <button class="btn sm" id="redit">Görüntüle / düzenle</button>${sr.custom ? '<button class="btn sm ghost" id="rreset">Varsayılana dön</button>' : ''}</div>
+  </section>`;
+}
+function bindExportRules(st, sr) {
+  document.getElementById('expf').onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target);
+    try { await post('/api/settings', { app: { export_dir: f.get('dir').trim(), export_all_matters: !!f.get('all') } }); toast('Kaydedildi'); } catch (er) { toast(er.message); } viewConnections(); };
+  const ea = document.getElementById('expall'); if (ea) ea.onclick = () => busy(ea, 'Aktarılıyor…', async () => { const r = await post('/api/export/all'); toast(`${r.exported.length} dosya aktarıldı${r.errors.length ? ' · ' + r.errors.join('; ') : ''}`); viewConnections(); });
+  document.getElementById('rimp').onchange = async (e) => { const file = e.target.files[0]; if (!file) return; try { await uploadRaw('/api/style-rules', file); toast('Yazışma kuralları yüklendi'); } catch (er) { toast(er.message); } viewConnections(); };
+  const rr = document.getElementById('rreset'); if (rr) rr.onclick = async () => { if (!confirm('Büro kuralları silinip varsayılana dönülsün mü?')) return; await post('/api/style-rules/reset'); viewConnections(); };
+  document.getElementById('redit').onclick = () => modal(`<h2 style="margin:0">Büro yazışma kuralları</h2>
+    <textarea id="rtxt" rows="22" style="width:100%;font:13px/1.5 ui-monospace,Consolas,monospace;border:1px solid #D5DAE5;border-radius:10px;padding:12px">${esc(sr.rules)}</textarea>
+    <div class="chips" style="justify-content:flex-end"><button class="btn" data-close>Vazgeç</button><button class="btn pri" id="rsave">Kaydet</button></div>`, (box) => {
+    box.querySelector('#rsave').onclick = async () => { await uploadRaw('/api/style-rules', new Blob([box.querySelector('#rtxt').value], { type: 'text/plain' })); closeModal(); toast('Kaydedildi'); viewConnections(); };
+  });
+}
 async function viewConnections() {
-  const st = await api('/api/status');
+  const [st, pr, sr] = await Promise.all([api('/api/status'), api('/api/profiles'), api('/api/style-rules')]);
   const ar = st.archive;
   const pctDone = ar && ar.zincir ? Math.round((ar.islenen_zincir / ar.zincir) * 100) : 0;
   const card = (n, title, sub, s, which, extra = '') => `<section class="card" style="display:flex;flex-direction:column;gap:12px">
@@ -796,6 +954,7 @@ async function viewConnections() {
   <div><h1 style="margin:0;font-size:28px;font-weight:800;letter-spacing:-.02em">Bağlantılar ve içe aktarma</h1>
     <p class="sub" style="margin:6px 0 0">Giriş sistem tarayıcınızda açılır; parolanız uygulamaya girmez. Ayar dosyası: ${esc(st.config_file || 'bulunamadı (varsayılanlar kullanılıyor)')}</p></div>
   ${mailCard(st)}
+  ${profilesCard(pr, st)}
   ${card(2, 'Gemini Enterprise', `Proje ${esc(st.google.project || '—')} · ${esc(st.google.location)} · ${st.google.mode === 'wif' ? 'Microsoft hesabıyla tek giriş (Workforce Identity Federation)' : 'Google hesabıyla OAuth'}`, st.google, 'google',
     `<div class="sub">Modeller: ${esc(st.google.models.join(' (toplu işler) · '))} (muhakeme)${st.google.enterprise_app ? ' · Gemini Enterprise uygulaması bağlı' : ''}</div>`)}
   <section class="card" style="display:flex;flex-direction:column;gap:12px">
@@ -809,10 +968,14 @@ async function viewConnections() {
       <div class="progress"><div style="width:${ar.faz === 'tamamlandı' ? 100 : pctDone}%"></div></div>
       ${ar.atlanan && Object.keys(ar.atlanan).length ? `<div class="sub" style="margin-top:6px">Atlanan: ${esc(Object.entries(ar.atlanan).map(([k, v]) => `${k}: ${v}`).join(', '))}</div>` : ''}
       ${ar.hata ? `<div class="tag t-urg" style="margin-top:6px">${esc(ar.hata)}</div>` : ''}</div>` : ''}
-  </section>`;
+  </section>
+  ${exportCard(st)}
+  ${rulesCard(sr)}`;
   $main.insertAdjacentHTML('beforeend', '<section class="card" id="settings"></section>');
   renderSettings(document.getElementById('settings'), (st.mail.source === 'microsoft365' && !st.microsoft.configured) || !st.google.configured);
   bindMailCard(st);
+  bindProfiles(pr);
+  bindExportRules(st, sr);
   document.querySelectorAll('[data-login]').forEach((b) => b.onclick = async () => {
     b.disabled = true; b.textContent = 'Tarayıcıda giriş bekleniyor…';
     try { await post(`/api/auth/${b.dataset.login}/login`); toast('Bağlandı'); } catch (e) { toast(e.message); }

@@ -139,6 +139,7 @@ class Views:
             "source, SUBSTR(clean_text, 1, 600) AS preview FROM emails WHERE matter_id=? ORDER BY sent_at DESC", [mid])
         for e in emails:
             e["type_label"] = EMAIL_TYPES.get(e["email_type"], "")
+            e["direction"] = "out" if self.desk._firm(e["from_addr"] or "") else "in"
         atts = self.db.query(
             "SELECT a.id, a.filename, a.content_type, a.size, a.email_id, e.sent_at, e.from_name, e.from_addr "
             "FROM attachments a JOIN emails e ON e.id=a.email_id WHERE e.matter_id=? ORDER BY e.sent_at DESC", [mid])

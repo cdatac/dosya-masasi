@@ -121,6 +121,24 @@ CREATE TABLE IF NOT EXISTS hints (
   kind TEXT NOT NULL,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS mail_profiles (
+  id {pk},
+  name TEXT NOT NULL,
+  matter_id INTEGER,
+  description TEXT DEFAULT '',
+  folders TEXT DEFAULT '[]',
+  include_subfolders INTEGER DEFAULT 1,
+  email_domains TEXT DEFAULT '[]',
+  emails TEXT DEFAULT '[]',
+  keywords TEXT DEFAULT '[]',
+  match_mode TEXT DEFAULT 'all',
+  days_back INTEGER DEFAULT 180,
+  include_attachments INTEGER DEFAULT 1,
+  enabled INTEGER DEFAULT 1,
+  role TEXT DEFAULT 'dosya',
+  export_name TEXT DEFAULT '',
+  created_at TEXT
+);
 CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY,
   v TEXT

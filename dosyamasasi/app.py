@@ -13,6 +13,8 @@ from .gemini import GeminiClient
 from .graph import GraphClient, sync_mail
 from .outlook_local import OutlookDesktop, OutlookError, sync_outlook
 from .watch import scan_watch_folder
+from .export import export_changed, export_matter
+from .replies import ReplyDrafter
 from .service import Desk
 from .views import Views
 
@@ -25,6 +27,9 @@ def _now() -> str:
 
 
 def _merge(total: dict, st: dict):
+    total["hatalar"] += st.get("hatalar", [])
+    if st.get("tasinan"):
+        total["tasinan"] = total.get("tasinan", 0) + st["tasinan"]
     total["yeni"] += st.get("yeni", 0)
     total["yonlendirilen"] += st.get("yonlendirilen", 0)
     total["klasor"].update(st.get("klasor", {}))
@@ -50,6 +55,8 @@ class App:
         self._llm = None
         self.outlook = OutlookDesktop(self.cfg.app.outlook_store, self._outlook_factory, self.cfg.app.data_path)
         self.desk = Desk(self.cfg, self.db, self.llm, self.calendar)
+        self.profiles = self.desk.profiles
+        self.replies = ReplyDrafter(self.db, self.desk)
         self.views = Views(self.desk)
         from .bildirim.workspace import Filings
         self.filings = Filings(self.db, self.cfg.app.data_path, self.llm)
@@ -115,6 +122,38 @@ class App:
             st["watch_last"] = self.db.kv_get("watch_last")
         return st
 
+    def export_matter(self, mid: int) -> dict:
+        if not self.cfg.app.export_dir:
+            raise ValueError("Önce Ayarlar'da dışa aktarım klasörünü belirleyin")
+        return export_matter(self.db, self.desk, mid, self.cfg.app.export_dir)
+
+    def export_all(self) -> dict:
+        if not self.cfg.app.export_dir:
+            raise ValueError("Önce Ayarlar'da dışa aktarım klasörünü belirleyin")
+        self.db.kv_set("export_state", {})
+        return export_changed(self.db, self.desk, self.cfg.app.export_dir, self.cfg.app.export_all_matters)
+
+    def import_sync_config(self, raw: bytes) -> dict:
+        res = self.profiles.import_sync_config(raw, self.desk)
+        a = self.cfg.app
+        changes = {}
+        st = res["ayarlar"]
+        if st.get("store_name") and not a.outlook_store:
+            changes["outlook_store"] = st["store_name"]
+        if st.get("output_dir") and not a.export_dir:
+            changes["export_dir"] = st["output_dir"]
+        if a.mail_source != "outlook":
+            changes["mail_source"] = "outlook"
+        if changes:
+            try:
+                self.save_settings({"app": changes})
+            except Exception:
+                for k, v in changes.items():
+                    setattr(a, k, v)
+                self._wire()
+            res["ayar_degisiklikleri"] = changes
+        return res
+
     def check_outlook(self) -> dict:
         try:
             r = self.outlook.check()
@@ -126,6 +165,8 @@ class App:
 
     def status(self) -> dict:
         return {"microsoft": self.ms.status(), "google": self.google.status(), "mail": self.mail_status(), "sync_interval": self.cfg.app.sync_interval_minutes,
+                "export_dir": self.cfg.app.export_dir, "export_all_matters": self.cfg.app.export_all_matters,
+                "export_last": self.db.kv_get("export_last"), "style_rules_custom": bool(self.db.kv_get("style_rules")),
                 "last_sync": self.db.kv_get("last_sync"), "config_file": self.cfg.source,
                 "firm_domains": self.cfg.app.firm_domains, "jobs": self.jobs,
                 "archive": self.db.kv_get("archive_progress")}
@@ -171,6 +212,14 @@ class App:
                 self.db.kv_set("last_sync", _now())
             elif not background:
                 raise RuntimeError("E-posta kaynağı seçilmedi. Bağlantılar → Ayarlar'dan seçin.")
+            if a.export_dir:
+                try:
+                    ex = export_changed(self.db, self.desk, a.export_dir, a.export_all_matters)
+                    total["disa_aktarilan"] = len(ex["exported"])
+                    total["hatalar"] += [f"Dışa aktarım: {x}" for x in ex["errors"]]
+                    self.db.kv_set("export_last", {"at": _now(), "n": len(ex["exported"]), "errors": ex["errors"]})
+                except Exception as e:
+                    total["hatalar"].append(f"Dışa aktarım: {e}")
         return total
 
     def start_background_sync(self):

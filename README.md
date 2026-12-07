@@ -135,6 +135,36 @@ Outlook bazı kurumlarda başka bir programın postaya eriştiğini bildiren bir
 bilgisayarda güncel bir virüs koruması varsa bu uyarı genellikle çıkmaz. Kurum ilkesi uyarıyı zorunlu kılıyorsa
 BT, Outlook'un *Programlı Erişim* ayarından Dosya Masası'na izin verebilir.
 
+### Müvekkil profilleri (Outlook klasörleri) — Outlook-Sync aracından geçiş
+
+Büronun PowerShell tabanlı *Outlook Yerel Yazışma Senkronizasyon Aracı* (`sync-outlook.ps1`) Dosya Masası'na
+taşındı; Görev Zamanlayıcı görevine gerek kalmaz (`manage-schedule.cmd -Action uninstall`).
+
+- **Bağlantılar → Müvekkil profilleri → Outlook-Sync config.json içe aktar**: her profil bir dosyaya bağlanır
+  (adla eşleşen dosya yoksa “doğrulanmadı” olarak açılır), `store_name` ve `output_dir` ayarlara aktarılır.
+  `ofis-standart-talimat` gibi adında *standart/talimat* geçen profil, yanıt taslaklarında emsal kaynak olarak kullanılır.
+- Profil klasörlerinden (alt klasörler dahil) gelen iletiler doğrudan dosyaya bağlanır; avukat bir iletiyi sonradan
+  klasöre taşırsa ileti o dosyaya geçer (avukatın elle yaptığı bağlamalar korunur).
+- Gelen Kutusu / Gönderilmiş Öğeler için alan adı, e-posta ve anahtar kelime filtreleri (`all` / `any`) aynen çalışır.
+  Aracın güvenlik kuralı korunur: filtresiz genel klasör yok sayılır.
+- Adında `/` geçen klasörler (ör. `B&D--WhiteCase-Edith/Rialto-AP Moller JV`) ve `Inbox\\Klasör` yazımları desteklenir.
+- 14 günden eski iletiler arşiv kipinde işlenir: süre önerisi çıkarılmaz, Gemini özeti yapılmaz.
+
+### Markdown dışa aktarım (NotebookLM)
+
+`export_dir` doluysa her eşitlemeden sonra değişen dosyalar `INDEX.md`, `ALL_THREADS.md`, `threads/`, `attachments/`
+olarak yazılır (Outlook-Sync çıktısıyla aynı düzen, klasör adı = profil adı). Yalnızca `.dosyamasasi.json`
+listesindeki dosyalar güncellenir/silinir.
+
+### Büro yazışma kuralları ve yanıt taslağı
+
+**Bağlantılar → Büro yazışma kuralları → AGENTS.md içe aktar.** Dosya sayfasındaki **Yanıt taslağı** sekmesi
+(ya da kronolojide bir iletinin altındaki bağlantı) kurallara, dosyanın önceki yazışmalarına ve ofis standartları
+dosyasına dayanarak üç bölüm üretir: tutarlılık ve risk özeti (kaynak iletiyle), gönderime hazır taslak,
+doğrulama uyarısı. Taslak kural tabanlı üslup denetiminden geçer (“uzmanlık”, “discussion”, “,00”,
+“VAT (20%)”, “we are available”, “menfaat kontrolü”, “rekabet ekibi”, gizlilik başlığı, hitap/kapanış…).
+Taslak gönderilmez; avukat kopyalayıp Outlook'ta kullanır.
+
 ### Microsoft 365 (Graph API)
 
 Entra ID'de şu sırayla bir uygulama kaydı oluşturun:
