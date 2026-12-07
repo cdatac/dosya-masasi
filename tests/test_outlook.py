@@ -350,3 +350,42 @@ def test_pick_folder_windows(monkeypatch):
 def test_import_skips_missing_output_dir(core):
     res = core.import_sync_config(b'{"settings": {"output_dir": "Q:\\\\Yok\\\\Outlook-Sync"}, "profiles": []}')
     assert any("bu bilgisayarda yok" in u for u in res["uyarilar"]) and not core.cfg.app.export_dir
+
+
+class ComError(Exception):
+    """pywintypes.com_error benzeri: (hresult, metin, (wcode, kaynak, açıklama, yardım, id, scode), argerr)."""
+
+
+STORE_FAIL = ComError(-2147352567, "Özel durum oluştu.",
+                      (4096, "Microsoft Outlook", "The information store could not be opened.", None, 0, -2147221219), None)
+
+
+def test_store_failure_is_explained_and_worked_around(tmp_path):
+    from dosyamasasi.outlook_local import OutlookDesktop, OutlookError, friendly
+    assert "posta kutusunu açamadı" in friendly(STORE_FAIL)
+    good = make_outlook()
+    ns = good.ns
+    inbox = ns.f[OL_INBOX]
+
+    class BrokenStore:
+        DisplayName = "Çevrimiçi Arşiv - elif@buro.av.tr"
+        def GetRootFolder(self): raise STORE_FAIL
+        def GetDefaultFolder(self, fid): raise STORE_FAIL
+
+    from test_outlook import Store as _S  # noqa
+    ok_store = Store("elif@buro.av.tr", {OL_INBOX: inbox, OL_SENT: ns.f[OL_SENT], "root": inbox.Parent})
+    ns.Stores = Coll([BrokenStore(), ok_store])
+    logons = []
+    ns.Logon = lambda *a: logons.append(a)
+    real = ns.GetDefaultFolder
+    ns.GetDefaultFolder = lambda fid: (_ for _ in ()).throw(STORE_FAIL)   # varsayılan kutu açılamıyor
+    ol = OutlookDesktop("", lambda: good)
+    assert ol.stores() == ["elif@buro.av.tr"]                       # açılamayan kutu listelenmez
+    assert ol.check()["inbox_count"] == 5 and logons                # açılabilen kutuya düşer, oturum açılır
+    ns.Stores = Coll([BrokenStore()])
+    try:
+        ol.check()
+        assert False
+    except OutlookError as e:
+        assert "posta kutusunu açamadı" in str(e) and "-2147" not in str(e)
+    ns.GetDefaultFolder = real

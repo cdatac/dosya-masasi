@@ -43,6 +43,61 @@ class OutlookError(RuntimeError):
     pass
 
 
+# Sık görülen Outlook/COM hata kodları (HRESULT, işaretli 32 bit)
+_HINTS = {
+    -2147221219: ("Outlook posta kutusunu açamadı (MAPI_E_FAILONEPROVIDER). Outlook'u açın ve hesabın bağlandığını "
+                  "(alt çubukta “Bağlı”) görün, sonra yeniden deneyin. Outlook'ta birden fazla posta kutusu varsa "
+                  "biri (paylaşılan kutu, çevrimiçi arşiv ya da kopuk bir .pst) açılamıyor olabilir: “Posta kutusunu "
+                  "seç” ile kendi posta kutunuzu seçin."),
+    -2147221231: "Outlook'ta posta kutusu oturumu açılmadı. Outlook'u açıp hesabınızla oturum açın, sonra yeniden deneyin.",
+    -2146959355: ("Outlook'a bağlanılamadı (CO_E_SERVER_EXEC_FAILURE). Outlook ile Dosya Masası farklı yetkiyle "
+                  "çalışıyor olabilir: ikisini de “Yönetici olarak çalıştır” kullanmadan normal açın."),
+    -2147221005: "Bu bilgisayarda klasik Outlook kurulu değil (Yeni Outlook bu bağlantıyı desteklemez).",
+    -2147221164: "Bu bilgisayarda klasik Outlook kurulu değil ya da kaydı bozuk (sınıf kayıtlı değil).",
+    -2147023170: "Outlook bağlantısı koptu (RPC sunucusu yok). Outlook'u kapatıp açın ve yeniden deneyin.",
+    -2147417846: "Outlook meşgul (bir pencere ya da uyarı açık olabilir). Outlook'taki açık pencereleri kapatıp yeniden deneyin.",
+    -2147418111: "Outlook çağrıyı reddetti (meşgul). Birkaç saniye sonra yeniden deneyin.",
+}
+
+
+def com_codes(e) -> list[int]:
+    """com_error içindeki HRESULT'lar: (hresult, metin, (wcode, kaynak, açıklama, yardım, yardımid, scode), argerr)."""
+    codes = []
+    args = getattr(e, "args", ()) or ()
+    if args and isinstance(args[0], int):
+        codes.append(args[0])
+    if len(args) > 2 and isinstance(args[2], tuple) and len(args[2]) > 5 and isinstance(args[2][5], int):
+        codes.insert(0, args[2][5])
+    return codes
+
+
+def friendly(e) -> str:
+    if isinstance(e, OutlookError):
+        return str(e)
+    for c in com_codes(e):
+        if c in _HINTS:
+            return _HINTS[c]
+    args = getattr(e, "args", ()) or ()
+    if len(args) > 2 and isinstance(args[2], tuple) and len(args[2]) > 2 and args[2][2]:
+        return f"Outlook hatası: {args[2][2]}"
+    return f"Outlook hatası: {e}"
+
+
+def _translated(fn):
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(*a, **kw):
+        try:
+            return fn(*a, **kw)
+        except OutlookError:
+            raise
+        except Exception as e:
+            log.warning("Outlook çağrısı başarısız (%s): %r", fn.__name__, e)
+            raise OutlookError(friendly(e)) from e
+    return wrapper
+
+
 def _default_factory():
     if sys.platform != "win32":
         raise OutlookError("Masaüstü Outlook bağlantısı yalnızca Windows'ta çalışır")
@@ -55,7 +110,10 @@ def _default_factory():
     try:
         return win32com.client.Dispatch("Outlook.Application")
     except Exception as e:
-        raise OutlookError("Outlook açılamadı. Klasik Outlook kurulu mu? (Yeni Outlook desteklenmez) — " + str(e)) from e
+        msg = friendly(e)
+        if msg.startswith("Outlook hatası"):
+            msg = "Outlook açılamadı. Klasik Outlook kurulu mu? (Yeni Outlook desteklenmez) — " + str(e)
+        raise OutlookError(msg) from e
 
 
 def _local_iso(dt) -> str:
@@ -109,15 +167,37 @@ class OutlookDesktop:
 
     # ------------------------------------------------------------ temel
     def _ns(self):
-        return self.factory().GetNamespace("MAPI")
+        ns = self.factory().GetNamespace("MAPI")
+        try:
+            # Outlook kapalıyken COM ile başlatıldığında MAPI oturumu açılmamış olur; varsayılan profille aç
+            # (oturum zaten açıksa etkisizdir). İlk iki argüman boş: profil adı ve parola sorulmaz.
+            ns.Logon("", "", False, False)
+        except Exception as e:
+            log.debug("MAPI Logon: %r", e)
+        return ns
+
+    def _open_stores(self, ns) -> list:
+        """Açılabilen posta kutuları; açılamayan (kopuk .pst, erişim izni olmayan paylaşılan kutu) atlanır."""
+        out = []
+        for i in range(1, ns.Stores.Count + 1):
+            try:
+                st = ns.Stores.Item(i)
+                st.GetRootFolder()
+                out.append(st)
+            except Exception as e:
+                log.info("Outlook posta kutusu açılamadı (%s): %r", i, e)
+        return out
 
     def _store_obj(self, ns):
         if not self.store:
             return None
         for i in range(1, ns.Stores.Count + 1):
-            st = ns.Stores.Item(i)
-            if self.store.lower() in (str(st.DisplayName).lower(), _store_smtp(st).lower()):
-                return st
+            try:
+                st = ns.Stores.Item(i)
+                if self.store.lower() in (str(st.DisplayName).lower(), _store_smtp(st).lower()):
+                    return st
+            except Exception:
+                continue
         raise OutlookError(f"Outlook'ta “{self.store}” adlı posta kutusu bulunamadı")
 
     def folder(self, ns, name: str):
@@ -148,18 +228,36 @@ class OutlookDesktop:
 
     def _default(self, ns, fid):
         st = self._store_obj(ns)
-        return st.GetDefaultFolder(fid) if st else ns.GetDefaultFolder(fid)
+        if st:
+            return st.GetDefaultFolder(fid)
+        try:
+            return ns.GetDefaultFolder(fid)
+        except Exception as first:
+            # Varsayılan posta kutusu açılamıyorsa, açılabilen ve bu klasörü olan ilk posta kutusu
+            for cand in self._open_stores(ns):
+                try:
+                    f = cand.GetDefaultFolder(fid)
+                    log.warning("Varsayılan posta kutusu açılamadı; “%s” kullanılıyor", cand.DisplayName)
+                    return f
+                except Exception:
+                    continue
+            raise first
 
     def _root(self, ns):
         st = self._store_obj(ns)
-        return st.GetRootFolder() if st else ns.GetDefaultFolder(OL_INBOX).Parent
+        return st.GetRootFolder() if st else self._default(ns, OL_INBOX).Parent
 
+    @_translated
     def stores(self) -> list[str]:
         """Outlook'ta açık posta kutuları (paylaşılan ve arşiv .pst dahil)."""
         with _lock:
             ns = self._ns()
-            return [str(ns.Stores.Item(i).DisplayName) for i in range(1, ns.Stores.Count + 1)]
+            names = [str(st.DisplayName) for st in self._open_stores(ns)]
+            if not names:
+                raise OutlookError(_HINTS[-2147221219])
+            return names
 
+    @_translated
     def folder_tree(self, depth: int = 4) -> list[str]:
         """Profil tanımlarken seçim için posta kutusundaki klasör yolları."""
         out: list[str] = []
@@ -176,6 +274,7 @@ class OutlookDesktop:
             rec(self._root(ns), "", 1)
         return out[:3000]
 
+    @_translated
     def check(self) -> dict:
         """Bağlantıyı dener: hesap ve klasörleri döner."""
         with _lock:
@@ -191,12 +290,14 @@ class OutlookDesktop:
                     "store": str(st.DisplayName) if st else "", "inbox_count": int(inbox.Items.Count)}
 
     # ------------------------------------------------------------ okuma
+    @_translated
     def fetch(self, folder_name: str, since: datetime, limit: int = 5000) -> list[dict]:
         """`since` sonrası gelen iletileri yeniden eskiye doğru okur."""
         with _lock:
             ns = self._ns()
             return self._read(self.folder(ns, folder_name), since, f"outlook:{folder_name}", True, limit)
 
+    @_translated
     def fetch_profile(self, spec: str, include_subfolders: bool, since: datetime, origin: str,
                       attachments: bool = True, limit: int = 5000) -> tuple[list[dict], list[str]]:
         """Profil klasörünü (ve istenirse alt klasörlerini) okur. (iletiler, okunan klasör yolları)."""
@@ -307,6 +408,7 @@ class OutlookDesktop:
         return out
 
     # ------------------------------------------------------------ takvim
+    @_translated
     def create_deadline_event(self, d: dict, matter: dict | None) -> str:
         day = date.fromisoformat(d["due_date"])
         title = f"SÜRE: {d['title']}" + (f" — {matter['code']} {matter['title']}" if matter else "")
