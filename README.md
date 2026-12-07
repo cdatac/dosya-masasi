@@ -62,6 +62,35 @@ Uygulama her yeni iletiye sırayla şu adımları uygular:
 Avukat bir öneriyi onayladığında ya da düzelttiğinde, muhatabın adresi ve alan adı o dosya için öğrenilir.
 Aynı kişiden gelen sonraki iletiler artık kuralla bağlanır.
 
+## Birleşme-devralma bildirim modülü
+
+Her dosyada **Bildirim çalışma alanı** (dosya sayfasındaki düğme) Rekabet Kurumu bildirim formunun hazırlanmasını
+baştan sona destekler. Çekirdek, [Birleşme ve Devralma Bildirim Asistanı](https://github.com/cdatac/birlesme-bildirim-asistani)
+iş mantığıdır (`dosyamasasi/bildirim/core.py`; kaynaklı olgu modeli, bilgi statüleri, çelişkiler, kontrol ve ciro
+alternatifleri, koşullu eşik hesabı). O deponun kabul testleri burada da çalışır.
+
+1. **Belgeler:** Müvekkilin gönderdiği PDF, Word, Excel ve e-postalar yüklenir; dosyadaki e-posta ekleri tek tıkla
+   eklenir. Taranmış PDF'ler Gemini'ye doğrudan verilir.
+2. **Olgular:** Gemini her olguyu sayfa numarası ve birebir alıntıyla çıkarır. Uygulama alıntının o sayfada gerçekten
+   geçtiğini ve tutarın alıntıdaki sayıyla örtüştüğünü kendisi kontrol eder; geçmeyenler işaretlenir. Avukat belgeyi
+   “İnceledim” diye işaretleyince doğrulanmış olgular *belgeli* olur. Müvekkil/avukat beyanları ayrı statüde eklenir.
+3. **Çelişkiler:** Aynı şirket, alan, dönem ve kapsam için farklı değerler kendiliğinden bulunur; avukat hangisinin
+   esas alınacağını gerekçesiyle seçer.
+4. **Ciro ve kontrol:** Ekonomik bütünlükler, grup içi satış eliminasyonu alternatifleri ve tek/ortak kontrol
+   senaryoları olgulardan önerilir. Eşik hesabı **koşullu** gösterilir ve insan incelemesi ister; bildirim tarihi
+   hukuk kaydının son doğrulamasından sonraysa sonuç üretilmez (“Eşikleri bugün itibarıyla doğruladım”).
+5. **Form:** Kurum'un 11/2/2026 tarihli resmî formu (RG 33165) hazır gelir: 52 soru + 6 ek alanı, Word'ün otomatik
+   numaralandırdığı sorular dahil. Gemini her soruyu yalnız olgulara dayanarak yanıtlar; kaynakta olmayan bir rakam
+   yanıtı “koşullu”ya düşürür. Formun kendi açıklamasındaki **kısaltılmış kapsam** seçilebilir. Form değişirse yeni
+   .docx içe aktarılır.
+6. **Kontrol:** Boş/koşullu yanıtlar, kaynaksız rakamlar, belgede bulunmayan alıntılar, çelişkiler, ciro yılı,
+   dünya < Türkiye cirosu, pay oranları, incelenmemiş belgeler; isteğe bağlı Gemini tutarlılık denetimi. Başkasının
+   doldurduğu bir form (.docx) da aynı kontrolden geçirilebilir.
+7. **Çıktılar:** Resmî formun doldurulmuş hâli (çalışma sürümü: statü renkleri ve kaynak tablosu; temiz sürüm) ve
+   müvekkile gönderilecek bilgi/belge talep listesi (.docx).
+
+Hukuki sonuç (bildirime tabilik, kontrolün varlığı) üretilmez; nihai değerlendirme ve resmî başvuru avukattadır.
+
 ## Geçmiş arşiv
 
 Arşiv klasöründe şu biçimler okunur (alt klasörler dahil, biçimler karışık olabilir):

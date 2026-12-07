@@ -1,0 +1,443 @@
+{
+  "id": "T001",
+  "schema_version": 1,
+  "data_class": "synthetic",
+  "as_of": "2026-10-12",
+  "transaction_type": "acquisition",
+  "technology_status": "not_applicable",
+  "turnover_year": 2025,
+  "product_scope_decision": "form_and_attachments_only",
+  "sources": [
+    {
+      "id": "S01",
+      "kind": "transaction_document",
+      "version": "1.0",
+      "date": "2026-10-12",
+      "state": "reviewed",
+      "path": "output/TEST-001/01_islem_sozlesmesi.txt",
+      "sha256": "b1d1f73ccb306508b87588760cb4178abe865fdab7a48f8c66b7a922b89e425b",
+      "confidentiality": "test_secret_candidate"
+    },
+    {
+      "id": "S02",
+      "kind": "transaction_document",
+      "version": "1.0",
+      "date": "2026-10-12",
+      "state": "reviewed",
+      "path": "output/TEST-001/02_kontrol_ortaklik.txt",
+      "sha256": "514897ae6e5c6b4ca0f98dc4d22f765ae232dce851fd97164d2ed03b80a7ed39",
+      "confidentiality": "test_secret_candidate"
+    },
+    {
+      "id": "S03",
+      "kind": "transaction_document",
+      "version": "1.0",
+      "date": "2026-10-12",
+      "state": "reviewed",
+      "path": "output/TEST-001/03_atlas_finansal.txt",
+      "sha256": "eef8e55d70d1ccb7cafb47662245adb5d7c1fdbcacd600856c6599c58def3056",
+      "confidentiality": "test_secret_candidate"
+    },
+    {
+      "id": "S04",
+      "kind": "transaction_document",
+      "version": "1.0",
+      "date": "2026-10-12",
+      "state": "reviewed",
+      "path": "output/TEST-001/04_nova_finansal.txt",
+      "sha256": "f886d5845c0d2eb802cb42148e81e250d6924450eaa540bf742fdea0fa904fa4",
+      "confidentiality": "test_secret_candidate"
+    }
+  ],
+  "facts": [
+    {
+      "id": "atlas_holding_tr",
+      "subject": "atlas",
+      "field": "net_external_TR",
+      "value": 0,
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S03",
+          "location": "Bölüm 1",
+          "page": 1,
+          "supporting_text": "holding: TR net 100 - grup içi 100; birim milyon TL.",
+          "text_type": "manual_summary"
+        }
+      ],
+      "unit": "TL",
+      "year": 2025,
+      "geography": "TR"
+    },
+    {
+      "id": "atlas_holding_world",
+      "subject": "atlas",
+      "field": "net_external_world",
+      "value": 0,
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S03",
+          "location": "Bölüm 1-2",
+          "page": 1,
+          "supporting_text": "holding: dış müşteri TR + yurt dışı 0; birim milyon TL.",
+          "text_type": "manual_summary"
+        }
+      ],
+      "unit": "TL",
+      "year": 2025,
+      "geography": "world"
+    },
+    {
+      "id": "atlas_metal_tr",
+      "subject": "atlas",
+      "field": "net_external_TR",
+      "value": 1400000000,
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S03",
+          "location": "Bölüm 1",
+          "page": 1,
+          "supporting_text": "metal: TR net 1550 - grup içi 150; birim milyon TL.",
+          "text_type": "manual_summary"
+        }
+      ],
+      "unit": "TL",
+      "year": 2025,
+      "geography": "TR"
+    },
+    {
+      "id": "atlas_metal_world",
+      "subject": "atlas",
+      "field": "net_external_world",
+      "value": 1700000000,
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S03",
+          "location": "Bölüm 1-2",
+          "page": 1,
+          "supporting_text": "metal: dış müşteri TR + yurt dışı 300; birim milyon TL.",
+          "text_type": "manual_summary"
+        }
+      ],
+      "unit": "TL",
+      "year": 2025,
+      "geography": "world"
+    },
+    {
+      "id": "atlas_lojistik_tr",
+      "subject": "atlas",
+      "field": "net_external_TR",
+      "value": 700000000,
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S03",
+          "location": "Bölüm 1",
+          "page": 1,
+          "supporting_text": "lojistik: TR net 800 - grup içi 100; birim milyon TL.",
+          "text_type": "manual_summary"
+        }
+      ],
+      "unit": "TL",
+      "year": 2025,
+      "geography": "TR"
+    },
+    {
+      "id": "atlas_lojistik_world",
+      "subject": "atlas",
+      "field": "net_external_world",
+      "value": 700000000,
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S03",
+          "location": "Bölüm 1-2",
+          "page": 1,
+          "supporting_text": "lojistik: dış müşteri TR + yurt dışı 0; birim milyon TL.",
+          "text_type": "manual_summary"
+        }
+      ],
+      "unit": "TL",
+      "year": 2025,
+      "geography": "world"
+    },
+    {
+      "id": "nova_ambalaj_tr",
+      "subject": "nova",
+      "field": "net_external_TR",
+      "value": 900000000,
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S04",
+          "location": "Bölüm 1",
+          "page": 1,
+          "supporting_text": "ambalaj: TR net 1100 - grup içi 200; birim milyon TL.",
+          "text_type": "manual_summary"
+        }
+      ],
+      "unit": "TL",
+      "year": 2025,
+      "geography": "TR"
+    },
+    {
+      "id": "nova_ambalaj_world",
+      "subject": "nova",
+      "field": "net_external_world",
+      "value": 1000000000,
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S04",
+          "location": "Bölüm 1-2",
+          "page": 1,
+          "supporting_text": "ambalaj: dış müşteri TR + yurt dışı 100; birim milyon TL.",
+          "text_type": "manual_summary"
+        }
+      ],
+      "unit": "TL",
+      "year": 2025,
+      "geography": "world"
+    },
+    {
+      "id": "nova_dagitim_tr",
+      "subject": "nova",
+      "field": "net_external_TR",
+      "value": 400000000,
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S04",
+          "location": "Bölüm 1",
+          "page": 1,
+          "supporting_text": "dagitim: TR net 400 - grup içi 0; birim milyon TL.",
+          "text_type": "manual_summary"
+        }
+      ],
+      "unit": "TL",
+      "year": 2025,
+      "geography": "TR"
+    },
+    {
+      "id": "nova_dagitim_world",
+      "subject": "nova",
+      "field": "net_external_world",
+      "value": 400000000,
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S04",
+          "location": "Bölüm 1-2",
+          "page": 1,
+          "supporting_text": "dagitim: dış müşteri TR + yurt dışı 0; birim milyon TL.",
+          "text_type": "manual_summary"
+        }
+      ],
+      "unit": "TL",
+      "year": 2025,
+      "geography": "world"
+    },
+    {
+      "id": "atlas_rights",
+      "subject": "nova",
+      "field": "control_rights",
+      "value": "Önce Poyraz tek; sonra Atlas tek kontrol.",
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S02",
+          "location": "Bölüm 3-4",
+          "page": 1,
+          "supporting_text": "Oy, yönetim ataması, bütçe ve iş planı yetkileri; ortak kontrol yok.",
+          "text_type": "manual_summary"
+        }
+      ]
+    },
+    {
+      "id": "price",
+      "subject": "transaction",
+      "field": "price",
+      "value": 1800000000,
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S01",
+          "location": "Bölüm 3",
+          "page": 1,
+          "supporting_text": "Bedel 1.800 milyon TL; ciro değildir.",
+          "text_type": "manual_summary"
+        }
+      ],
+      "unit": "TL",
+      "year": 2025
+    },
+    {
+      "id": "seller_excluded",
+      "subject": "poyraz",
+      "field": "outside_transaction_TR",
+      "value": 4000000000,
+      "status": "documented",
+      "independently_verified": false,
+      "period": null,
+      "basis": null,
+      "refs": [
+        {
+          "source_id": "S02",
+          "location": "Bölüm 2",
+          "page": 1,
+          "supporting_text": "Poyraz devir dışında kalır; diğer faaliyetler 4 milyar TL.",
+          "text_type": "manual_summary"
+        }
+      ],
+      "unit": "TL",
+      "year": 2025
+    }
+  ],
+  "parties": [
+    {
+      "id": "atlas",
+      "role": "buyer"
+    },
+    {
+      "id": "nova",
+      "role": "target"
+    },
+    {
+      "id": "poyraz",
+      "role": "seller"
+    }
+  ],
+  "economic_units": [
+    {
+      "id": "atlas",
+      "party_id": "atlas",
+      "components": [
+        {
+          "id": "holding",
+          "tr_fact": "atlas_holding_tr",
+          "world_fact": "atlas_holding_world",
+          "allocation": "full",
+          "rationale": "İşlem öncesi ekonomik bütünlükte tam kontrol; pay yüzdesi ciro çarpanı değildir."
+        },
+        {
+          "id": "metal",
+          "tr_fact": "atlas_metal_tr",
+          "world_fact": "atlas_metal_world",
+          "allocation": "full",
+          "rationale": "İşlem öncesi ekonomik bütünlükte tam kontrol; pay yüzdesi ciro çarpanı değildir."
+        },
+        {
+          "id": "lojistik",
+          "tr_fact": "atlas_lojistik_tr",
+          "world_fact": "atlas_lojistik_world",
+          "allocation": "full",
+          "rationale": "İşlem öncesi ekonomik bütünlükte tam kontrol; pay yüzdesi ciro çarpanı değildir."
+        }
+      ]
+    },
+    {
+      "id": "nova",
+      "party_id": "nova",
+      "components": [
+        {
+          "id": "ambalaj",
+          "tr_fact": "nova_ambalaj_tr",
+          "world_fact": "nova_ambalaj_world",
+          "allocation": "full",
+          "rationale": "İşlem öncesi ekonomik bütünlükte tam kontrol; pay yüzdesi ciro çarpanı değildir."
+        },
+        {
+          "id": "dagitim",
+          "tr_fact": "nova_dagitim_tr",
+          "world_fact": "nova_dagitim_world",
+          "allocation": "full",
+          "rationale": "İşlem öncesi ekonomik bütünlükte tam kontrol; pay yüzdesi ciro çarpanı değildir."
+        }
+      ]
+    }
+  ],
+  "control_scenarios": [
+    {
+      "id": "single",
+      "kind": "single",
+      "economic_unit_ids": [
+        "atlas",
+        "nova"
+      ],
+      "target_unit_id": "nova",
+      "right_fact_ids": [
+        "atlas_rights"
+      ],
+      "conditions": [
+        "S02 kontrol çevresi ve 2025 mali cetvelleri doğruysa."
+      ]
+    }
+  ],
+  "conflicts": [],
+  "questions": [],
+  "form_fields": [
+    {
+      "id": "control",
+      "status": "conditional",
+      "fact_ids": [
+        "atlas_rights"
+      ]
+    },
+    {
+      "id": "price",
+      "status": "draft",
+      "fact_ids": [
+        "price"
+      ]
+    },
+    {
+      "id": "authority",
+      "status": "open",
+      "fact_ids": []
+    }
+  ],
+  "roles": {
+    "preparer": null,
+    "reviewer": null,
+    "authorized_notifier": null
+  }
+}

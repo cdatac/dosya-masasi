@@ -319,7 +319,7 @@ async function viewMatter(id) {
         <h1 style="margin:0;font-size:26px;font-weight:800;letter-spacing:-.02em">${esc(m.title)}</h1></div>
       ${next ? `<div class="${c.cls}" style="border-radius:12px;padding:10px 14px;min-width:210px"><div style="font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.06em">Sıradaki süre</div>
         <div style="font-family:Manrope;font-size:17px;font-weight:800;margin-top:2px">${c.big} ${c.small} · ${trDate(next.due_date)}</div><div style="font-size:12.5px">${esc(next.title)}</div></div>` : ''}
-      <button class="btn sm" id="edit">Düzenle</button>
+      <div class="chips"><a class="btn sm ${m.matter_type === 'birlesme_devralma' ? 'pri' : ''}" href="#/bildirim/${m.id}">Bildirim çalışma alanı →</a><button class="btn sm" id="edit">Düzenle</button></div>
     </div>
     <div class="kv">
       <div><div class="k">Müvekkil</div><div class="v">${esc(m.client || '—')}</div></div>
@@ -402,6 +402,258 @@ function editMatterModal(m) {
       <div class="chips" style="grid-column:1/-1"><button class="btn pri" type="submit">Kaydet ve doğrula</button><button class="btn" type="button" data-close>Vazgeç</button></div></form>`, (box) => {
     box.querySelector('#em').onsubmit = async (e) => { e.preventDefault(); await api(`/api/matters/${m.id}`, { method: 'PATCH', body: JSON.stringify({ ...Object.fromEntries(new FormData(e.target)), verify: true }) }); allMattersCache = null; closeModal(); viewMatter(m.id); };
   });
+}
+
+// ---------------------------------------------------------------- Bildirim çalışma alanı (birleşme-devralma)
+const ST_TAG = { documented: 't-ok', derived: 't-ok', extracted_unreviewed: 't-soon', user_statement: 't-acc', estimate: 't-watch', open: 't-urg' };
+const ANS_TAG = { draft: ['t-ok', 'taslak'], conditional: ['t-soon', 'koşullu'], open: ['t-urg', 'eksik'], na: ['', 'uygulanmaz'] };
+const SEV_TAG = { hata: 't-urg', 'uyarı': 't-soon', bilgi: '' };
+const fmtN = (v) => (typeof v === 'number' ? v.toLocaleString('tr-TR') : esc(v ?? ''));
+async function downloadUrl(url) {
+  const r = await fetch(url, { headers: { 'X-Desk-Token': TOKEN } });
+  if (!r.ok) { const e = await r.json().catch(() => ({})); return toast(e.error || 'İndirilemedi'); }
+  const cd = r.headers.get('Content-Disposition') || '';
+  const name = decodeURIComponent((cd.match(/filename\*=UTF-8''([^;]+)/) || [])[1] || 'belge.docx');
+  const href = URL.createObjectURL(await r.blob());
+  Object.assign(document.createElement('a'), { href, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 3000);
+}
+async function uploadRaw(url, file) {
+  const r = await fetch(url, { method: 'POST', body: file, headers: { 'X-Desk-Token': TOKEN, 'Content-Type': 'application/octet-stream' } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `Hata ${r.status}`);
+  return d;
+}
+async function busy(btn, label, fn) {
+  const old = btn.textContent; btn.disabled = true; btn.textContent = label;
+  try { return await fn(); } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = old; }
+}
+
+async function viewFiling(mid, sub = 'genel') {
+  const m = (await api(`/api/matters/${mid}`)).matter;
+  const o = await api(`/api/matters/${mid}/bildirim`);
+  const tabs = [['genel', 'Genel bakış'], ['belgeler', `Belgeler (${o.documents.length})`], ['olgular', 'Olgular'], ['yapi', 'Ciro ve kontrol'], ['form', 'Form'], ['kontrol', 'Kontrol']];
+  $main.innerHTML = `
+  <div class="sub"><a href="#/dosya/${mid}">${esc(m.code)} · ${esc(m.title)}</a> / Bildirim çalışma alanı</div>
+  <header class="head"><h1>Birleşme-devralma bildirimi</h1>
+    <button class="btn" id="exReq">Müvekkile bilgi talep listesi (.docx)</button>
+    <button class="btn" id="exWork">Form — çalışma sürümü</button><button class="btn pri" id="exClean">Form — temiz sürüm</button></header>
+  <div class="card" style="padding:0"><div class="tabs">${tabs.map(([k, v]) => `<button data-sub="${k}" class="${sub === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+  <div id="fsub" style="padding:18px 22px 22px"></div></div>`;
+  document.querySelectorAll('[data-sub]').forEach((b) => b.onclick = () => { location.hash = `#/bildirim/${mid}/${b.dataset.sub}`; });
+  document.getElementById('exReq').onclick = () => downloadUrl(`/api/matters/${mid}/bildirim/export/requests`);
+  document.getElementById('exWork').onclick = () => downloadUrl(`/api/matters/${mid}/bildirim/export/form?mode=calisma`);
+  document.getElementById('exClean').onclick = () => downloadUrl(`/api/matters/${mid}/bildirim/export/form?mode=temiz`);
+  const el = document.getElementById('fsub');
+  const views = { genel: fGeneral, belgeler: fDocs, olgular: fFacts, yapi: fStructure, form: fForm, kontrol: fCheck };
+  await (views[sub] || fGeneral)(el, mid, o);
+}
+
+async function fGeneral(el, mid, o) {
+  const ev = o.evaluation;
+  const rules = o.registry.rules;
+  const ver = o.thresholds_verified;
+  const matrix = (ev.matrix || []).map((r) => `<tr><td>${esc(r.scenario)} · ${r.kind === 'joint' ? 'ortak kontrol' : 'tek kontrol'}<div class="sub">${esc((r.conditions || []).join(' '))}</div></td>
+    <td class="sub">${esc(r.group_variant_ids.join(', '))}</td><td>${r.tr_total != null ? fmtN(r.tr_total) + ' TL' : '<span class="sub">bilinmiyor</span>'}</td>
+    <td>${r.a === true ? 'aşıyor' : r.a === false ? 'aşmıyor' : '—'}</td><td>${r.b === true ? 'aşıyor' : r.b === false ? 'aşmıyor' : '—'}</td>
+    <td><span class="tag ${r.notifiable_under_assumptions === true ? 't-soon' : r.notifiable_under_assumptions === false ? 't-ok' : ''}">${r.notifiable_under_assumptions === true ? 'eşik aşılıyor (koşullu)' : r.notifiable_under_assumptions === false ? 'eşik aşılmıyor (koşullu)' : 'sonuç yok'}</span></td></tr>`).join('');
+  el.innerHTML = `
+  <div class="cols"><div class="c3">
+    <section><h2 style="margin:0 0 10px;font-size:16px">Süreç</h2>
+      ${o.steps.map((s, i) => `<div class="row"><span class="tag ${s.done ? 't-ok' : ''}" style="width:28px;text-align:center">${s.done ? '✓' : i + 1}</span><span style="flex:1">${esc(s.label)}</span></div>`).join('')}</section>
+    <section><h2 style="margin:18px 0 10px;font-size:16px">Eşik hesabı <span class="tag t-soon">koşullu · insan incelemesi gerekir</span></h2>
+      <p class="sub" style="line-height:1.5;margin:0 0 8px">Hesap, Birleşme ve Devralma Bildirim Asistanı çekirdeğinin kontrol ve ciro alternatifleri üzerinden yapılır; açık bilgi varken kesin sonuç verilmez.
+      Kayıtlı eşikler (geçerlilik ${esc(o.registry.valid_from)}): Türkiye toplamı ${fmtN(rules.tr_total)} TL, en az iki taraf ayrı ayrı ${fmtN(rules.tr_each)} TL; ya da devre konu Türkiye ${fmtN(rules.target_tr)} TL ve diğer taraf dünya ${fmtN(rules.other_world)} TL.
+      Teknoloji teşebbüsü istisnası bu hesapta uygulanmaz.</p>
+      <div class="chips sub" style="margin-bottom:10px">Eşik kaydı son doğrulama: <b>${esc(ver ? `${ver.on} (${ver.by})` : o.registry.verified_on)}</b>
+        <input id="vby" placeholder="Adınız" style="height:32px;border:1px solid #D5DAE5;border-radius:8px;padding:0 8px"><button class="btn sm" id="vbtn">Eşikleri bugün itibarıyla doğruladım</button></div>
+      ${ev.ok ? (matrix ? `<div class="scroll"><table class="grid" style="min-width:720px"><thead><tr><th>Senaryo</th><th>Ciro alternatifi</th><th>TR toplam</th><th>(a)</th><th>(b)</th><th>Sonuç</th></tr></thead><tbody>${matrix}</tbody></table></div>`
+        : '<div class="empty">Taraflar ve roller belirlenince senaryolar oluşur.</div>') : `<div class="tag t-urg" style="white-space:normal">${esc(ev.error)}</div>`}
+      ${(ev.warnings || []).map((w) => `<div class="sub" style="margin-top:6px">• ${esc(w)}</div>`).join('')}
+    </section></div>
+    <aside class="c2" style="display:flex;flex-direction:column;gap:14px">
+      <section class="card" style="padding:14px 16px"><h2 style="margin:0 0 8px;font-size:15px">İşlem</h2>
+        <form id="meta" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <label class="field">Bildirim tarihi (varsayılan)<input type="date" name="as_of" value="${esc(o.meta.as_of)}"></label>
+          <label class="field">Ciro yılı<input type="number" name="turnover_year" value="${esc(o.meta.turnover_year)}"></label>
+          <label class="field">İşlem türü<select name="transaction_type">${[['acquisition', 'Devralma'], ['merger', 'Birleşme'], ['joint_venture', 'Ortak girişim']].map(([k, v]) => `<option value="${k}" ${o.meta.transaction_type === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+          <label class="field">Teknoloji teşebbüsü<select name="technology_status">${[['not_applicable', 'Söz konusu değil'], ['applicable', 'Söz konusu'], ['unknown', 'Belirsiz']].map(([k, v]) => `<option value="${k}" ${o.meta.technology_status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+          <label class="field" style="grid-column:1/-1">Eşik hesabı<select name="scope"><option value="conditional_notifiability_included" ${o.scope !== 'form_and_attachments_only' ? 'selected' : ''}>Koşullu eşik hesabını göster</option><option value="form_and_attachments_only" ${o.scope === 'form_and_attachments_only' ? 'selected' : ''}>Gösterme (yalnız form ve ekler)</option></select></label>
+          <button class="btn pri sm" type="submit" style="grid-column:1/-1">Kaydet</button></form></section>
+      <section class="card" style="padding:14px 16px"><h2 style="margin:0 0 8px;font-size:15px">Taraflar</h2>
+        ${o.parties.map((p) => `<div class="row" style="padding:8px 0"><span style="flex:1">${esc(p.name)}</span>
+          <select data-role="${esc(p.id)}" style="height:30px;border:1px solid #D5DAE5;border-radius:8px">${Object.entries(o.role_options).map(([k, v]) => `<option value="${k}" ${p.role === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>`).join('') || '<div class="empty">Belgelerden olgu çıkarılınca taraflar burada görünür.</div>'}
+      </section>
+      <section class="card" style="padding:14px 16px"><h2 style="margin:0 0 8px;font-size:15px">Müvekkilden istenecekler (${o.questions.length})</h2>
+        ${o.questions.slice(0, 8).map((q) => `<div class="sub" style="padding:5px 0;line-height:1.45"><b>${esc(q.id)}</b> ${esc(q.text)}</div>`).join('') || '<div class="empty">Açık soru yok.</div>'}
+      </section></aside></div>`;
+  el.querySelector('#meta').onsubmit = async (e) => { e.preventDefault(); try { await post(`/api/matters/${mid}/bildirim/meta`, Object.fromEntries(new FormData(e.target))); toast('Kaydedildi'); viewFiling(mid, 'genel'); } catch (er) { toast(er.message); } };
+  el.querySelectorAll('[data-role]').forEach((s) => s.onchange = async () => { await post(`/api/matters/${mid}/bildirim/role`, { subject: s.dataset.role, role: s.value }); viewFiling(mid, 'genel'); });
+  el.querySelector('#vbtn').onclick = async () => { const by = el.querySelector('#vby').value.trim(); if (!by) return toast('Adınızı yazın'); await post(`/api/matters/${mid}/bildirim/thresholds/verify`, { by }); viewFiling(mid, 'genel'); };
+}
+
+async function fDocs(el, mid, o) {
+  el.innerHTML = `
+  <div class="chips" style="margin-bottom:14px">
+    <label class="btn pri" style="cursor:pointer">Belge yükle (PDF, Word, Excel, e-posta)<input type="file" id="up" multiple accept=".pdf,.docx,.xlsx,.xlsm,.txt,.eml,.htm,.html" style="display:none"></label>
+    <button class="btn" id="att">Dosyadaki e-posta eklerini ekle</button>
+    <button class="btn" id="exAll">Tümünden olgu çıkar</button>
+    <span class="sub">Yapay zekâ olguları sayfa ve birebir alıntıyla çıkarır; alıntı belgede bulunamazsa işaretlenir. Belgeyi okuyup “İnceledim” dediğinizde olgular “belgeli” olur.</span></div>
+  ${o.documents.map((d) => `<div class="row" style="align-items:flex-start">
+    <span class="tag ${d.reviewed ? 't-ok' : 't-soon'}" style="width:92px;text-align:center">${d.reviewed ? 'incelendi' : 'incelenmedi'}</span>
+    <div style="flex:1;min-width:0"><div class="ttl">${esc(d.filename)}</div>
+      <div class="meta">${d.method === 'scan' ? 'taranmış belge (Gemini doğrudan okur; alıntı otomatik doğrulanamaz)' : esc(d.method)} · ${d.fact_count} olgu · çıkarım: ${esc(d.extract_status)}${d.extract_error ? ' — ' + esc(d.extract_error) : ''}</div>
+      ${d.summary ? `<div class="sub" style="margin-top:4px">${esc(d.summary)}</div>` : ''}</div>
+    <div class="chips"><button class="btn sm" data-ex="${d.id}">${d.extract_status === 'tamam' ? 'Yeniden çıkar' : 'Olgu çıkar'}</button>
+      <button class="btn sm ${d.reviewed ? '' : 'pri'}" data-rv="${d.id}" data-state="${d.reviewed ? 0 : 1}">${d.reviewed ? 'İncelemeyi geri al' : 'İnceledim'}</button>
+      <button class="btn sm ghost" data-del="${d.id}">Sil</button></div></div>`).join('') || '<div class="empty">Henüz belge yok.</div>'}`;
+  const base = `/api/matters/${mid}/bildirim`;
+  el.querySelector('#up').onchange = async (e) => {
+    for (const f of e.target.files) {
+      try { const r = await uploadRaw(`${base}/docs?name=${encodeURIComponent(f.name)}`, f); toast(`${f.name}: ${r.pages} sayfa okundu`); } catch (er) { toast(er.message); }
+    }
+    viewFiling(mid, 'belgeler');
+  };
+  el.querySelector('#att').onclick = (e) => busy(e.target, 'Ekleniyor…', async () => { const r = await post(`${base}/docs/attachments`); toast(`${r.length} ek eklendi`); viewFiling(mid, 'belgeler'); });
+  el.querySelector('#exAll').onclick = (e) => busy(e.target, 'Çıkarılıyor…', async () => {
+    for (const d of o.documents.filter((x) => x.extract_status !== 'tamam')) { e.target.textContent = `${d.filename}…`; await post(`${base}/docs/${d.id}/extract`); }
+    viewFiling(mid, 'olgular');
+  });
+  el.querySelectorAll('[data-ex]').forEach((b) => b.onclick = () => busy(b, 'Çıkarılıyor…', async () => { const r = await post(`${base}/docs/${b.dataset.ex}/extract`); toast(`${r.facts} olgu çıkarıldı`); viewFiling(mid, 'belgeler'); }));
+  el.querySelectorAll('[data-rv]').forEach((b) => b.onclick = async () => { await post(`${base}/docs/${b.dataset.rv}/review`, { reviewed: b.dataset.state === '1' }); viewFiling(mid, 'belgeler'); });
+  el.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { try { await post(`${base}/docs/${b.dataset.del}/delete`); viewFiling(mid, 'belgeler'); } catch (er) { toast(er.message); } });
+}
+
+async function fFacts(el, mid, o) {
+  const facts = await api(`/api/matters/${mid}/bildirim/facts`);
+  const groups = {};
+  facts.forEach((f) => { (groups[f.subject_name || f.subject] = groups[f.subject_name || f.subject] || []).push(f); });
+  el.innerHTML = `
+  ${o.conflicts.filter((c) => c.state === 'open').map((c) => `<div class="qitem" style="border-color:#F3B49B;margin-bottom:10px"><div class="chips"><span class="tag t-urg">Çelişki</span><b>${esc(c.label)}</b></div>
+    <div class="chips">${c.facts.map((f) => `<label class="chips"><input type="radio" name="c-${c.id}" value="${esc(f.id)}"> ${esc(f.id)} = <b>${f.value}</b> <span class="sub">(${esc(f.source)})</span></label>`).join('')}</div>
+    <div class="chips"><input placeholder="Gerekçe (ör. güncel imzalı sözleşme)" data-reason="${c.id}" style="flex:1;height:32px;border:1px solid #D5DAE5;border-radius:8px;padding:0 8px"><button class="btn sm pri" data-resolve="${c.id}">Bu değeri esas al</button></div></div>`).join('')}
+  <details style="margin-bottom:14px"><summary class="btn sm" style="display:inline-flex">+ Müvekkil / avukat beyanı ekle</summary>
+    <form id="stf" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px">
+      <label class="field">Şirket (ya da “İşlem”)<input name="subject_name" required></label>
+      <label class="field">Alan<select name="field">${Object.entries(o.fields).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+      <label class="field">Değer<input name="value" required></label>
+      <label class="field">Yıl<input name="year" type="number"></label>
+      <label class="field">Coğrafya<select name="geography"><option value="">—</option><option value="TR">Türkiye</option><option value="world">Dünya</option></select></label>
+      <label class="field">Kaynak / not<input name="note" placeholder="ör. CFO e-postası 3.12.2026"></label>
+      <label class="chips sub"><input type="checkbox" name="estimate"> Tahmin</label>
+      <button class="btn pri sm" type="submit">Ekle</button></form></details>
+  ${Object.entries(groups).map(([name, fs]) => `<h3 style="margin:16px 0 6px;font-size:14px">${esc(name)}</h3>
+    <div class="scroll"><table class="grid" style="min-width:860px"><thead><tr><th>Kimlik</th><th>Alan</th><th>Değer</th><th>Statü</th><th>Kaynak</th><th></th></tr></thead><tbody>
+    ${fs.map((f) => `<tr style="${f.superseded_by ? 'opacity:.5' : ''}"><td class="sub">${esc(f.id)}</td><td>${esc(f.label)}${f.year ? ` <span class="sub">${f.year}</span>` : ''}${f.geography ? ` <span class="sub">${f.geography === 'TR' ? 'Türkiye' : 'dünya'}</span>` : ''}</td>
+      <td><b>${fmtN(f.value)}</b>${f.unit ? ' ' + esc(f.unit) : ''}${f.quote_verified === false ? ' <span class="tag t-urg">alıntı belgede yok</span>' : ''}${f.amount_verified === false ? ' <span class="tag t-urg">tutar alıntıyla uyuşmuyor</span>' : ''}${f.superseded_by ? ` <span class="tag">yerine ${esc(f.superseded_by)}</span>` : ''}</td>
+      <td><span class="tag ${ST_TAG[f.status] || ''}">${esc(f.status_label)}</span></td>
+      <td class="sub" style="max-width:360px">${f.status === 'open' ? 'müvekkilden istenecek' : `${esc(f.source_name)}${f.page ? `, s.${f.page}` : ''} — “${esc((f.quote || '').slice(0, 160))}”`}</td>
+      <td style="white-space:nowrap">${f.status === 'open' ? '' : `<button class="btn sm ghost" data-edit="${esc(f.id)}">Düzelt</button><button class="btn sm ghost" data-rej="${esc(f.id)}">Sil</button>`}</td></tr>`).join('')}</tbody></table></div>`).join('') || '<div class="empty">Henüz olgu yok. Belgeler sekmesinden olgu çıkarın.</div>'}`;
+  const base = `/api/matters/${mid}/bildirim`;
+  el.querySelectorAll('[data-resolve]').forEach((b) => b.onclick = async () => {
+    const id = b.dataset.resolve; const sel = el.querySelector(`input[name="c-${id}"]:checked`);
+    if (!sel) return toast('Önce bir değer seçin');
+    await post(`${base}/conflicts/${id}`, { fact_id: sel.value, reason: el.querySelector(`[data-reason="${id}"]`).value }); viewFiling(mid, 'olgular');
+  });
+  el.querySelector('#stf').onsubmit = async (e) => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); f.estimate = !!f.estimate;
+    try { await post(`${base}/statements`, f); viewFiling(mid, 'olgular'); } catch (er) { toast(er.message); }
+  };
+  el.querySelectorAll('[data-edit]').forEach((b) => b.onclick = async () => {
+    const v = prompt('Yeni değer (tutarlar TL, ör. 1300000000):'); if (v == null) return;
+    try { await post(`${base}/facts/${encodeURIComponent(b.dataset.edit)}`, { value: v }); viewFiling(mid, 'olgular'); } catch (er) { toast(er.message); }
+  });
+  el.querySelectorAll('[data-rej]').forEach((b) => b.onclick = async () => { await post(`${base}/facts/${encodeURIComponent(b.dataset.rej)}`, { reject: true }); viewFiling(mid, 'olgular'); });
+}
+
+async function fStructure(el, mid, o) {
+  const facts = await api(`/api/matters/${mid}/bildirim/facts`);
+  const fx = Object.fromEntries(facts.map((f) => [f.id, f]));
+  const val = (id) => fx[id] ? (fx[id].status === 'open' ? '<span class="tag t-urg">açık</span>' : `${fmtN(fx[id].value)} TL <span class="tag ${ST_TAG[fx[id].status]}">${esc(fx[id].status_label)}</span>`) : esc(id);
+  const vars = o.evaluation.group_variants || {};
+  el.innerHTML = `
+  <p class="sub" style="line-height:1.5;margin:0 0 12px">Ekonomik bütünlükler ve kontrol senaryoları olgulardan önerilir. Ciro hesabında grup içi satış eliminasyonu ve ortak yönetim gibi alternatifler ayrı ayrı gösterilir; pay yüzdesi ciro çarpanı değildir.
+    ${o.structure_locked ? '<b>Yapı avukat tarafından kilitlendi.</b> <button class="btn sm" id="unlock">Olgulardan yeniden öner</button>' : ''}</p>
+  <div class="cols"><section class="c3"><h2 style="margin:0 0 8px;font-size:16px">Ekonomik bütünlükler</h2>
+    ${o.economic_units.map((u) => `<div class="qitem" style="margin-bottom:10px"><div class="ttl">${esc((o.parties.find((p) => p.id === u.party_id) || {}).name || u.party_id)} <span class="sub">${esc((o.parties.find((p) => p.id === u.party_id) || {}).role_label || '')}</span></div>
+      ${u.components.map((c) => `<div class="sub">Türkiye: ${val(c.tr_fact)} · Dünya: ${val(c.world_fact)}<br>${esc(c.rationale)}</div>`).join('')}
+      ${(u.elimination_options || []).map((e) => `<div class="sub">Eliminasyon ${esc(e.id)}: ${esc(e.rationale)}</div>`).join('')}
+      ${(vars[u.id] || []).length > 1 ? `<div class="sub" style="margin-top:4px">${vars[u.id].length} ciro alternatifi: ${vars[u.id].map((v) => `${esc(v.id.split('|').slice(1).join(' / '))} → TR ${v.tr != null ? fmtN(v.tr) : '?'}`).join(' · ')}</div>` : ''}</div>`).join('') || '<div class="empty">Devralan ve devralınan roller belirlenince oluşur (Genel bakış → Taraflar).</div>'}
+  </section><section class="c2"><h2 style="margin:0 0 8px;font-size:16px">Kontrol senaryoları</h2>
+    ${o.control_scenarios.map((s) => `<div class="qitem" style="margin-bottom:10px"><div class="chips"><b>${esc(s.id)}</b><span class="tag">${s.kind === 'joint' ? 'ortak kontrol' : 'tek kontrol'}</span></div>
+      <div class="sub">${esc(s.conditions.join(' '))}</div><div class="sub">Dayanak olgular: ${s.right_fact_ids.map((i) => fx[i] ? (fx[i].status === 'open' ? `<span class="tag t-urg">${esc(i)} açık</span>` : esc(i)) : esc(i)).join(', ')}</div></div>`).join('') || '<div class="empty">Senaryo yok.</div>'}
+  </section></div>`;
+  const u = el.querySelector('#unlock'); if (u) u.onclick = async () => { await post(`/api/matters/${mid}/bildirim/structure/unlock`); viewFiling(mid, 'yapi'); };
+}
+
+async function fForm(el, mid) {
+  const fv = await api(`/api/matters/${mid}/bildirim/form`);
+  const base = `/api/matters/${mid}/bildirim`;
+  const tplSel = `<select id="tpl" style="height:34px;border:1px solid #D5DAE5;border-radius:8px;max-width:420px">${fv.templates.map((t) => `<option value="${t.id}" ${fv.template && fv.template.id === t.id ? 'selected' : ''}>${esc(t.name)} · ${t.questions} alan${t.verified ? '' : ' (teyitsiz)'}</option>`).join('')}</select>`;
+  if (!fv.template) { el.innerHTML = `<div class="empty">${esc(fv.error)}</div>${tplImport()}`; bindTplImport(el, mid); return; }
+  const c = fv.counts;
+  el.innerHTML = `
+  <div class="chips" style="margin-bottom:10px">${tplSel}
+    <select id="fscope" style="height:34px;border:1px solid #D5DAE5;border-radius:8px">${Object.entries(fv.form_scopes).map(([k, v]) => `<option value="${k}" ${fv.form_scope === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
+    <button class="btn pri" id="draft">Gemini ile boş soruları doldur</button>
+    <span class="sub">${c.draft || 0} taslak · ${c.conditional || 0} koşullu · ${c.open || 0} eksik${c.exempt ? ` · ${c.exempt} kapsam dışı` : ''}${c.na ? ` · ${c.na} uygulanmaz` : ''}</span></div>
+  <details style="margin-bottom:12px"><summary class="sub" style="cursor:pointer">Başka form şablonu içe aktar</summary>${tplImport()}</details>
+  ${fv.questions.map((q) => { const a = q.answer; const [cls, lbl] = a ? ANS_TAG[a.status] : (q.exempt ? ['', 'kapsam dışı'] : ['t-urg', 'eksik']); return `
+    <div class="tl" id="q-${esc(q.id)}" style="${q.exempt && !a ? 'opacity:.55' : ''}"><div class="d"><b style="font-size:14px;color:var(--ink)">${esc(q.id)}</b><br><span class="tag ${cls}">${lbl}</span></div>
+    <div style="flex:1;min-width:0"><div class="sub" style="white-space:pre-wrap;line-height:1.45">${esc(q.text.slice(0, 600))}</div>
+      <textarea data-ans="${esc(q.id)}" rows="${Math.min(10, Math.max(2, ((a && a.text) || '').split('\n').length + 1))}" style="width:100%;margin-top:8px;border:1px solid #D5DAE5;border-radius:9px;padding:8px 10px;font:inherit">${esc((a && a.text) || '')}</textarea>
+      ${a && a.note ? `<div class="sub" style="color:#9A2F0E;margin-top:4px">${esc(a.note)}</div>` : ''}
+      ${a && a.citations && a.citations.length ? `<div class="sub" style="margin-top:4px">Dayanak: ${esc(a.citations.join('; '))}</div>` : ''}
+      <div class="chips" style="margin-top:6px"><button class="btn sm" data-save="${esc(q.id)}">Kaydet</button><button class="btn sm ghost" data-na="${esc(q.id)}">Uygulanmaz</button><button class="btn sm ghost" data-redo="${esc(q.id)}">Gemini ile yeniden yaz</button></div></div></div>`; }).join('')}`;
+  bindTplImport(el, mid);
+  el.querySelector('#tpl').onchange = async (e) => { await post(`${base}/meta`, { template_id: +e.target.value }); viewFiling(mid, 'form'); };
+  el.querySelector('#fscope').onchange = async (e) => { await post(`${base}/meta`, { form_scope: e.target.value }); viewFiling(mid, 'form'); };
+  el.querySelector('#draft').onclick = (e) => busy(e.target, 'Yazılıyor… (birkaç dakika sürebilir)', async () => { const r = await post(`${base}/form/draft`, {}); toast(`${r.drafted} soru yanıtlandı`); viewFiling(mid, 'form'); });
+  el.querySelectorAll('[data-save]').forEach((b) => b.onclick = async () => { const id = b.dataset.save; await post(`${base}/form/answer`, { qid: id, text: el.querySelector(`[data-ans="${id}"]`).value }); toast(`${id} kaydedildi`); viewFiling(mid, 'form'); });
+  el.querySelectorAll('[data-na]').forEach((b) => b.onclick = async () => { const why = prompt('Neden uygulanmaz?', 'İşlem bakımından söz konusu değildir.'); if (why == null) return; await post(`${base}/form/answer`, { qid: b.dataset.na, text: `Uygulanmaz. ${why}`, na: true }); viewFiling(mid, 'form'); });
+  el.querySelectorAll('[data-redo]').forEach((b) => b.onclick = () => busy(b, 'Yazılıyor…', async () => { await post(`${base}/form/draft`, { qids: [b.dataset.redo], overwrite: true }); viewFiling(mid, 'form'); }));
+}
+function tplImport() {
+  return `<div class="chips" style="margin-top:8px"><label class="btn sm" style="cursor:pointer">Resmî form (.docx) seç<input type="file" id="tplfile" accept=".docx" style="display:none"></label>
+    <label class="chips sub"><input type="checkbox" id="tplver"> Kurum'un güncel resmî formu olduğunu teyit ettim</label></div>`;
+}
+function bindTplImport(el, mid) {
+  const inp = el.querySelector('#tplfile'); if (!inp) return;
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    try {
+      const r = await uploadRaw(`/api/bildirim/templates?name=${encodeURIComponent(f.name)}&verified=${el.querySelector('#tplver').checked ? 1 : 0}`, f);
+      await post(`/api/matters/${mid}/bildirim/meta`, { template_id: r.id });
+      toast(`${r.questions} alan okundu`); viewFiling(mid, 'form');
+    } catch (er) { toast(er.message); }
+  };
+}
+
+async function fCheck(el, mid, o) {
+  const render = (res, title) => `<div class="chips" style="margin:6px 0 12px"><b>${title}</b>
+      <span class="tag t-urg">${res.summary.hata} hata</span><span class="tag t-soon">${res.summary['uyarı']} uyarı</span><span class="tag">${res.summary.bilgi} bilgi</span>
+      ${res.filled_questions != null ? `<span class="sub">${res.filled_questions} soru dolu okundu</span>` : ''}<span class="sub">${trDate(res.checked_at, true)}</span></div>
+    ${res.findings.filter((x) => x.code !== 'BOS').map((x) => `<div class="row" style="align-items:flex-start;padding:9px 0"><span class="tag ${SEV_TAG[x.severity]}" style="width:64px;text-align:center">${esc(x.severity)}</span>
+      <span class="sub" style="width:70px">${x.qid ? `<a href="#/bildirim/${mid}/form">${esc(x.qid)}</a>` : esc(x.code)}</span><span style="flex:1;line-height:1.45">${esc(x.message)}</span></div>`).join('')}
+    ${(() => { const empty = res.findings.filter((x) => x.code === 'BOS'); if (!empty.length) return ''; const by = {};
+      empty.forEach((x) => { (by[x.qid.split('.')[0]] = by[x.qid.split('.')[0]] || []).push(x); });
+      return `<details style="margin-top:10px"><summary style="cursor:pointer"><span class="tag t-urg">hata</span> ${empty.length} soru yanıtsız — bölümlere göre</summary>
+        ${Object.entries(by).map(([sec, xs]) => `<div class="row" style="align-items:flex-start"><span class="sub" style="width:80px">Bölüm ${esc(sec)}</span><span style="flex:1;line-height:1.6">${xs.map((x) => `<a href="#/bildirim/${mid}/form" title="${esc(x.message)}">${esc(x.qid)}</a>`).join(', ')}</span></div>`).join('')}</details>`; })()}`;
+  el.innerHTML = `
+  <div class="chips" style="margin-bottom:8px"><button class="btn pri" id="chk">Formu kontrol et</button><button class="btn" id="chkllm">Gemini tutarlılık denetimiyle kontrol et</button>
+    <label class="btn" style="cursor:pointer">Başkasının doldurduğu formu kontrol et (.docx)<input type="file" id="ext" accept=".docx" style="display:none"></label>
+    <label class="chips sub"><input type="checkbox" id="extllm"> Gemini ile de denetle</label></div>
+  <p class="sub" style="margin:0 0 10px;line-height:1.5">Kural tabanlı kontrol: boş/koşullu yanıtlar, kaynakta bulunmayan rakamlar, belgede bulunamayan alıntılar, çelişkiler, ciro yılı, dünya &lt; Türkiye cirosu, pay oranları, incelenmemiş belgeler ve çekirdek doğrulaması. Hukuki değerlendirme avukattadır.</p>
+  <div id="res">${o.check ? render(o.check, 'Son kontrol') : '<div class="empty">Henüz kontrol yapılmadı.</div>'}</div>`;
+  const base = `/api/matters/${mid}/bildirim`;
+  const res = el.querySelector('#res');
+  el.querySelector('#chk').onclick = (e) => busy(e.target, 'Kontrol ediliyor…', async () => { res.innerHTML = render(await post(`${base}/check`, {}), 'Kontrol sonucu'); });
+  el.querySelector('#chkllm').onclick = (e) => busy(e.target, 'Gemini denetliyor…', async () => { res.innerHTML = render(await post(`${base}/check`, { use_llm: true }), 'Kontrol sonucu (Gemini dahil)'); });
+  el.querySelector('#ext').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    res.innerHTML = '<div class="empty">Form okunuyor…</div>';
+    try { res.innerHTML = render(await uploadRaw(`${base}/check/external?llm=${el.querySelector('#extllm').checked ? 1 : 0}`, f), `${esc(f.name)} kontrolü`); } catch (er) { res.innerHTML = `<div class="empty">${esc(er.message)}</div>`; }
+  };
 }
 
 // ---------------------------------------------------------------- 3 · Süre takvimi
@@ -588,11 +840,12 @@ const currentRoute = () => (location.hash.replace(/^#\//, '').split('/')[0] || '
 async function route() {
   const [r, id] = location.hash.replace(/^#\//, '').split('/');
   const name = r || 'brifing';
-  await renderShell(name === 'dosya' ? 'portfoy' : name);
+  await renderShell(['dosya', 'bildirim'].includes(name) ? 'portfoy' : name);
   try {
     if (!state.meta) state.meta = await api('/api/meta');
     if (name === 'portfoy') await viewPortfolio();
     else if (name === 'dosya' && id) await viewMatter(id);
+    else if (name === 'bildirim' && id) await viewFiling(+id, location.hash.split('/')[3] || 'genel');
     else if (name === 'sure') await viewCalendar();
     else if (name === 'bilgi') await viewKnowledge();
     else if (name === 'baglanti') await viewConnections();

@@ -126,7 +126,74 @@ def create_app(core: App) -> Starlette:
         core.last_ping = _t.time()
         return {"ok": True}
 
+    # ---------------------------------------------------------------- bildirim modülü
+    F = _Live("filings")
+    MAX_UPLOAD = 60 * 1024 * 1024
+
+    def raw_upload(fn):
+        async def handler(request: Request):
+            bad = guard(request)
+            if bad:
+                return bad
+            body = await request.body()
+            if not body:
+                return JSONResponse({"error": "dosya boş"}, 400)
+            if len(body) > MAX_UPLOAD:
+                return JSONResponse({"error": "dosya 60 MB'tan büyük"}, 400)
+            from starlette.concurrency import run_in_threadpool
+            try:
+                return JSONResponse(await run_in_threadpool(fn, request, body))
+            except KeyError:
+                return JSONResponse({"error": "bulunamadı"}, 404)
+            except (AuthError, RuntimeError, ValueError) as e:
+                return JSONResponse({"error": str(e)}, 400)
+            except Exception as e:  # pragma: no cover
+                log.exception("Yükleme hatası")
+                return JSONResponse({"error": f"Beklenmeyen hata: {e}"}, 500)
+        return handler
+
+    def docx_response(name_bytes):
+        name, data = name_bytes
+        from urllib.parse import quote
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+    def mid(r):
+        return int(r.path_params["mid"])
+
+    B = "/api/matters/{mid:int}/bildirim"
+    bildirim_routes = [
+        Route(B, api(lambda r, b: F.overview(mid(r)))),
+        Route(B + "/meta", api(lambda r, b: F.update_case_meta(mid(r), b)), methods=["POST"]),
+        Route(B + "/docs", api(lambda r, b: F.documents(mid(r)))),
+        Route(B + "/docs", raw_upload(lambda r, body: F.add_document(
+            mid(r), r.query_params.get("name", "belge"), body, r.query_params.get("kind", "transaction_document"))), methods=["POST"]),
+        Route(B + "/docs/attachments", api(lambda r, b: F.add_matter_attachments(mid(r))), methods=["POST"]),
+        Route(B + "/docs/{did:int}/extract", api(lambda r, b: F.extract(mid(r), int(r.path_params["did"]))), methods=["POST"]),
+        Route(B + "/docs/{did:int}/review", api(lambda r, b: F.review_document(mid(r), int(r.path_params["did"]), bool(b.get("reviewed", True)))), methods=["POST"]),
+        Route(B + "/docs/{did:int}/delete", api(lambda r, b: F.delete_document(mid(r), int(r.path_params["did"])) or {"ok": True}), methods=["POST"]),
+        Route(B + "/docs/{did:int}/page/{n:int}", api(lambda r, b: F.doc_page(int(r.path_params["did"]), int(r.path_params["n"])))),
+        Route(B + "/facts", api(lambda r, b: F.facts(mid(r)))),
+        Route(B + "/facts/{fid}", api(lambda r, b: F.edit_fact(mid(r), r.path_params["fid"], b)), methods=["POST"]),
+        Route(B + "/statements", api(lambda r, b: F.add_statement(mid(r), b)), methods=["POST"]),
+        Route(B + "/conflicts/{cid}", api(lambda r, b: F.resolve_conflict(mid(r), r.path_params["cid"], b["fact_id"], b.get("reason", ""))), methods=["POST"]),
+        Route(B + "/role", api(lambda r, b: F.set_role(mid(r), b["subject"], b["role"]) or {"ok": True}), methods=["POST"]),
+        Route(B + "/structure/unlock", api(lambda r, b: F.unlock_structure(mid(r)) or {"ok": True}), methods=["POST"]),
+        Route(B + "/thresholds/verify", api(lambda r, b: F.verify_thresholds(mid(r), b.get("by", ""))), methods=["POST"]),
+        Route(B + "/form", api(lambda r, b: F.form_view(mid(r)))),
+        Route(B + "/form/draft", api(lambda r, b: F.draft_answers(mid(r), b.get("qids"), bool(b.get("overwrite")))), methods=["POST"]),
+        Route(B + "/form/answer", api(lambda r, b: F.save_answer(mid(r), b["qid"], b.get("text", ""), b.get("fact_ids"), bool(b.get("na")))), methods=["POST"]),
+        Route(B + "/check", api(lambda r, b: F.check(mid(r), bool(b.get("use_llm")))), methods=["POST"]),
+        Route(B + "/check/external", raw_upload(lambda r, body: F.check_external(mid(r), body, r.query_params.get("llm") == "1")), methods=["POST"]),
+        Route(B + "/export/form", api(lambda r, b: docx_response(F.export_form(mid(r), r.query_params.get("mode", "calisma"))))),
+        Route(B + "/export/requests", api(lambda r, b: docx_response(F.export_requests(mid(r))))),
+        Route("/api/bildirim/templates", api(lambda r, b: F.templates())),
+        Route("/api/bildirim/templates", raw_upload(lambda r, body: F.import_template(
+            r.query_params.get("name", "Bildirim formu"), body, r.query_params.get("verified") == "1")), methods=["POST"]),
+    ]
+
     routes = [
+        *bildirim_routes,
         Route("/", index),
         Route("/health", health),
         Route("/api/ping", api(ping), methods=["POST"]),

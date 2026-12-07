@@ -58,12 +58,18 @@ class GeminiClient:
         raise LLMError("Gemini yanıt vermedi")
 
     def generate(self, prompt: str, *, model: str = "fast", system: str = "",
-                 schema: dict | None = None, max_tokens: int = 4096) -> str:
+                 schema: dict | None = None, max_tokens: int = 16384,
+                 file_bytes: bytes | None = None, file_mime: str = "") -> str:
         gen: dict = {"maxOutputTokens": max_tokens}
         if schema is not None:
             gen["responseMimeType"] = "application/json"
             gen["responseSchema"] = schema
-        body: dict = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": gen}
+        parts: list[dict] = []
+        if file_bytes is not None:
+            import base64
+            parts.append({"inlineData": {"mimeType": file_mime, "data": base64.b64encode(file_bytes).decode()}})
+        parts.append({"text": prompt})
+        body: dict = {"contents": [{"role": "user", "parts": parts}], "generationConfig": gen}
         if system:
             body["systemInstruction"] = {"parts": [{"text": system}]}
         url = f"{self.base}/{self.models.get(model, model)}:generateContent"
@@ -76,6 +82,14 @@ class GeminiClient:
 
     def generate_json(self, prompt: str, schema: dict, *, model: str = "fast", system: str = "") -> dict:
         return parse_json(self.generate(prompt, model=model, system=system, schema=schema))
+
+    def generate_json_with_file(self, prompt: str, schema: dict, file_bytes: bytes, mime: str, *,
+                                model: str = "strong", system: str = "") -> dict:
+        """Taranmış PDF gibi metin katmanı olmayan belgeleri Gemini'ye doğrudan verir (en fazla ~18 MB)."""
+        if len(file_bytes) > 18 * 1024 * 1024:
+            raise LLMError("Belge doğrudan gönderilemeyecek kadar büyük (18 MB üstü); bölerek yükleyin")
+        return parse_json(self.generate(prompt, model=model, system=system, schema=schema,
+                                        file_bytes=file_bytes, file_mime=mime))
 
     # ------------------------------------------------------------- StreamAssist
     def stream_assist(self, query: str) -> dict:
@@ -131,7 +145,7 @@ class FakeLLM:
         self.fn = fn
         self.calls: list[tuple[str, str]] = []
 
-    def generate(self, prompt, *, model="fast", system="", schema=None, max_tokens=4096):
+    def generate(self, prompt, *, model="fast", system="", schema=None, max_tokens=4096, file_bytes=None, file_mime=""):
         self.calls.append((model, prompt))
         out = self.fn(prompt, schema, model)
         return out if isinstance(out, str) else json.dumps(out, ensure_ascii=False)
@@ -140,6 +154,9 @@ class FakeLLM:
         self.calls.append((model, prompt))
         out = self.fn(prompt, schema, model)
         return out if isinstance(out, dict) else parse_json(out)
+
+    def generate_json_with_file(self, prompt, schema, file_bytes, mime, *, model="strong", system=""):
+        return self.generate_json(prompt + f"\n[EK DOSYA: {mime}, {len(file_bytes)} bayt]", schema, model=model, system=system)
 
     def stream_assist(self, query):
         raise LLMError("FakeLLM streamAssist desteklemez")

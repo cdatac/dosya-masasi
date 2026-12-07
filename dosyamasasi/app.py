@@ -35,6 +35,8 @@ class App:
         self._llm = None
         self.desk = Desk(self.cfg, self.db, self.llm, self.graph)
         self.views = Views(self.desk)
+        from .bildirim.workspace import Filings
+        self.filings = Filings(self.db, self.cfg.app.data_path, self.llm)
 
     def settings(self) -> dict:
         from .config import config_as_dict, default_config_path

@@ -1,0 +1,40 @@
+{
+  "registry_version": "pilot-2026-10-12",
+  "general_thresholds": {
+    "valid_from": "2026-02-11",
+    "valid_to": null,
+    "verified_on": "2026-10-12",
+    "primary_source_verified": true,
+    "tr_total": 3000000000,
+    "tr_each": 1000000000,
+    "target_tr": 1000000000,
+    "other_world": 9000000000,
+    "refs": [
+      {
+        "title": "Birleşme ve Devralmalarda İlgili Teşebbüs, Ciro ve Yan Sınırlamalar Kılavuzu",
+        "url": "https://www.rekabet.gov.tr/Dosya/bd-ciro-kilavuzu-20260504120128549.pdf",
+        "version": "2026 güncellemesi",
+        "locations": ["22", "27", "33", "36"],
+        "review_record": "output/TEST-002/T002_KABUL_RAPORU.txt, Bölüm 6",
+        "verification_scope": "Genel devralma eşikleri ve ciro yöntemleri; teknoloji istisnası uygulanmaz."
+      }
+    ]
+  },
+  "control": {
+    "url": "https://www.rekabet.gov.tr/Dosya/bd-kontrol-kilavuzu-20260504120200578.pdf",
+    "version": "2026 güncellemesi",
+    "verified_on": "2026-10-12",
+    "locations": ["51-60"],
+    "method": "Hakların içeriği ve yatırım düzeyi kıyası insan incelemesi için sunulur."
+  },
+  "form": {
+    "url": "https://www.rekabet.gov.tr/Dosya/1-birlesme-devralma-bildirim-formu.docx",
+    "content_verified": false,
+    "mapping_implemented": false,
+    "reason": "Önceki kabul incelemesinde içerik okunamadı; konu bazlı taslak üretilebilir."
+  },
+  "citation_versions": [
+    {"location": "2010/4 m.13(5)", "version": "2026 değişikliği öncesi", "status": "historical"},
+    {"location": "2010/4 m.13(6)", "version": "2026/2 m.5 ile değişik", "status": "RG print mirror read; direct RG unavailable", "mirror": "https://www.etonet.org.tr/uploads/cf/10a514d025.pdf"}
+  ]
+}

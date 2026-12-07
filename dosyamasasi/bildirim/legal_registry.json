@@ -1,0 +1,66 @@
+{
+  "registry_version": "dosyamasasi-2026-12-07",
+  "general_thresholds": {
+    "valid_from": "2026-02-11",
+    "valid_to": null,
+    "verified_on": "2026-12-07",
+    "primary_source_verified": true,
+    "tr_total": 3000000000,
+    "tr_each": 1000000000,
+    "target_tr": 1000000000,
+    "other_world": 9000000000,
+    "refs": [
+      {
+        "title": "Birleşme ve Devralmalarda İlgili Teşebbüs, Ciro ve Yan Sınırlamalar Kılavuzu",
+        "url": "https://www.rekabet.gov.tr/Dosya/bd-ciro-kilavuzu-20260504120128549.pdf",
+        "version": "2026 güncellemesi",
+        "locations": [
+          "22",
+          "27",
+          "33",
+          "36"
+        ],
+        "review_record": "output/TEST-002/T002_KABUL_RAPORU.txt, Bölüm 6",
+        "verification_scope": "Genel devralma eşikleri ve ciro yöntemleri; teknoloji istisnası uygulanmaz."
+      },
+      {
+        "title": "Rekabet Kurumu duyurusu: Birleşme ve Devralma Mevzuatı Güncellendi (11.2.2026)",
+        "url": "https://www.rekabet.gov.tr/en/Guncel/mergers-and-acquisitions-legislation-updated-758a39dc1e07f11193f50050568585c9",
+        "version": "2026/2 sayılı Tebliğ",
+        "verification_scope": "Eşikler 1 milyar / 3 milyar / 9 milyar TL; teknoloji teşebbüsü istisnası yalnız Türkiye'de yerleşik teknoloji teşebbüsleri için 250 milyon TL tekil eşik (bu çekirdekte uygulanmaz).",
+        "review_record": "Dosya Masası bildirim modülü, 7 Aralık 2026 kontrolü"
+      }
+    ]
+  },
+  "control": {
+    "url": "https://www.rekabet.gov.tr/Dosya/bd-kontrol-kilavuzu-20260504120200578.pdf",
+    "version": "2026 güncellemesi",
+    "verified_on": "2026-10-12",
+    "locations": [
+      "51-60"
+    ],
+    "method": "Hakların içeriği ve yatırım düzeyi kıyası insan incelemesi için sunulur."
+  },
+  "form": {
+    "url": "https://www.rekabet.gov.tr/Dosya/1-birlesme-devralma-bildirim-formu.docx",
+    "version": "EK (Değişik:RG-11/2/2026-33165)",
+    "retrieved_on": "2026-10-27",
+    "sha256": "c04d71dfbd8c4d1b20916d12a010ec919d24d5f5678fc195752e3069debd81e8",
+    "content_verified": true,
+    "mapping_implemented": true,
+    "reason": "Resmî .docx okunarak 52 soru + 6 ek alanı (toplam 58) numaralarıyla eşlendi; form değişirse yeni şablon içe aktarılmalıdır."
+  },
+  "citation_versions": [
+    {
+      "location": "2010/4 m.13(5)",
+      "version": "2026 değişikliği öncesi",
+      "status": "historical"
+    },
+    {
+      "location": "2010/4 m.13(6)",
+      "version": "2026/2 m.5 ile değişik",
+      "status": "RG print mirror read; direct RG unavailable",
+      "mirror": "https://www.etonet.org.tr/uploads/cf/10a514d025.pdf"
+    }
+  ]
+}
