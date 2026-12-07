@@ -5,6 +5,7 @@ Arama sırası: DOSYA_CONFIG ortam değişkeni → ./config.toml → <veri klas�
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -123,6 +124,22 @@ EDITABLE = {
 
 
 MAIL_SOURCES = ("microsoft365", "outlook", "yok")
+GOOGLE_CLIENT_RE = re.compile(r"^\d{6,}-[0-9a-z]{10,}\.apps\.googleusercontent\.com$")
+
+
+def check_google_client_id(v: str):
+    """Google OAuth istemci kimliği biçimi: 123456789012-abc….apps.googleusercontent.com"""
+    if GOOGLE_CLIENT_RE.match(v or ""):
+        return
+    hint = ""
+    if v.startswith("AIza"):
+        hint = " Girilen değer bir API anahtarı."
+    elif re.fullmatch(r"\d{6,}", v):
+        hint = " Girilen değer bir proje numarası."
+    elif "apps.googleusercontent.com" not in v:
+        hint = " Girilen değer bir proje ya da uygulama kimliği olabilir."
+    raise ValueError("Google OAuth istemci kimliği “123456789012-abc….apps.googleusercontent.com” biçiminde olmalı."
+                     + hint + " Google Cloud → Google Auth Platform → Clients → (Desktop app) Client ID değerini kopyalayın.")
 
 
 def default_config_path() -> Path:
@@ -171,6 +188,10 @@ def save_config(cfg: Config, changes: dict, path: str | None = None) -> str:
                 re.compile(v)
             if sec == "app" and k == "mail_source" and v not in MAIL_SOURCES:
                 raise ValueError("E-posta kaynağı: " + ", ".join(MAIL_SOURCES))
+            if isinstance(v, str):
+                v = v.strip().strip('"\'').strip()
+            if sec == "google" and k == "client_id" and v:
+                check_google_client_id(v)
             if sec == "google" and k == "mode" and v not in ("oauth", "wif"):
                 raise ValueError("mode 'oauth' ya da 'wif' olmalı")
             setattr(obj, k, v)

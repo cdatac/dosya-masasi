@@ -329,6 +329,11 @@ class GoogleAuth:
             return self.status()
         if not self.cfg.client_id:
             raise AuthError("google.client_id ayarlanmamış (Google Cloud'da 'Desktop app' OAuth istemcisi gerekli)")
+        from .config import check_google_client_id
+        try:
+            check_google_client_id(self.cfg.client_id.strip())
+        except ValueError as e:
+            raise AuthError(str(e)) from e
         verifier, challenge = pkce_pair()
 
         def build(redirect_uri, state):

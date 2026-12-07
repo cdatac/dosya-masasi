@@ -186,7 +186,7 @@ def test_settings_roundtrip_and_live_reload(tmp_path):
     assert not core.ms.configured
     r = core.save_settings({"microsoft": {"tenant_id": "t", "client_id": "c"},
                             "app": {"firm_domains": "buro.av.tr, b.com", "auto_link_threshold": "0.8"},
-                            "google": {"project_id": "p", "client_id": "g", "mode": "oauth"}})
+                            "google": {"project_id": "p", "client_id": " 123456789012-abcdefghij123.apps.googleusercontent.com ", "mode": "oauth"}})
     assert core.ms.configured and core.google.configured and core.desk.cfg.app.auto_link_threshold == 0.8
     assert not r["restart_required"] and "buro.av.tr" in r["values"]["app"]["firm_domains"]
     from dosyamasasi.config import load_config
@@ -206,3 +206,12 @@ def test_dpapi_token_store_large_tokens(tmp_path):
     store.set("microsoft", big)
     assert store.get("microsoft") == big
     assert b"aaaa" not in (tmp_path / "tokens.bin").read_bytes()
+
+
+def test_google_client_id_format():
+    import pytest
+    from dosyamasasi.config import check_google_client_id
+    check_google_client_id("123456789012-abcdefghij123.apps.googleusercontent.com")
+    for bad, hint in [("AIzaSyD-xxxx", "API anahtarı"), ("123456789012", "proje numarası"), ("elig-gemini", "proje ya da uygulama")]:
+        with pytest.raises(ValueError, match=hint):
+            check_google_client_id(bad)
