@@ -15,6 +15,7 @@ from .outlook_local import OutlookDesktop, OutlookError, sync_outlook
 from .watch import scan_watch_folder
 from .export import export_changed, export_matter
 from .replies import ReplyDrafter
+from .ai import Guard, OllamaClient, OpenAICompatClient, Router
 from .service import Desk
 from .views import Views
 
@@ -77,16 +78,93 @@ class App:
         return {"path": path, "restart_required": self.cfg.app.database_url != old_db, **self.settings()}
 
     # ------------------------------------------------------------ sağlayıcılar
+    # ------------------------------------------------------------ yapay zekâ
+    SECRET_KEYS = ("vertex_api_key", "openai_api_key", "local_api_key")
+
+    def ai_secret(self, name: str) -> str:
+        v = self.store.get(f"ai:{name}")
+        return (v or {}).get("value", "") if isinstance(v, dict) else ""
+
+    def set_ai_secret(self, name: str, value: str) -> dict:
+        if name not in self.SECRET_KEYS:
+            raise ValueError("Geçersiz anahtar adı")
+        value = (value or "").strip()
+        if value and "@" in value:
+            raise ValueError("Bu alan bir API anahtarı içindir; e-posta ya da parola yazmayın.")
+        self.store.set(f"ai:{name}", {"value": value} if value else None)
+        self._llm = None
+        return self.ai_status()
+
+    def _provider(self, name: str):
+        """Ham sağlayıcı istemcisi (koruma katmanı olmadan); kullanılamıyorsa (None, neden)."""
+        a, g = self.cfg.ai, self.cfg.google
+        if name == "kapali":
+            return None, "kapalı"
+        if name == "yerel":
+            if not a.local_url:
+                return None, "yerel model sunucusu adresi girilmemiş"
+            return OllamaClient(a.local_url, a.local_fast_model, a.local_strong_model,
+                                self.ai_secret("local_api_key"), a.local_context), ""
+        if name == "openai":
+            if not a.openai_url or not a.openai_fast_model:
+                return None, "OpenAI uyumlu uç adresi ya da model adı girilmemiş"
+            return OpenAICompatClient(a.openai_url, a.openai_fast_model, a.openai_strong_model,
+                                      self.ai_secret("openai_api_key")), ""
+        if name == "vertex":
+            key = self.ai_secret("vertex_api_key")
+            if not g.project_id:
+                return None, "Google Cloud proje kimliği girilmemiş"
+            if not key and not (self.google.configured and self.google.status().get("connected")):
+                return None, "Google ile giriş yapılmamış (ya da Vertex AI API anahtarı girilmemiş)"
+            return GeminiClient(self.google.access_token, g.project_id, g.location, g.fast_model, g.strong_model,
+                                g.api_endpoint, g.enterprise_app_id, g.enterprise_location, api_key=key), ""
+        return None, f"bilinmeyen sağlayıcı: {name}"
+
     def llm(self):
-        if self._llm_override is not None:
-            return self._llm_override
-        if not self.google.configured or not self.google.status().get("connected"):
+        a = self.cfg.ai
+        if self._llm_override is not None:            # testler: sahte model, koruma katmanı yine çalışır
+            inner = self._llm_override
+            if getattr(self, "_override_router", (None,))[0] is not inner:
+                mk = lambda tier: Guard(inner, lambda m: "Test", bool(getattr(inner, "local", True)), self.db,
+                                        a.mask_cloud, a.mask_terms, tier)
+                self._override_router = (inner, Router(mk("fast"), mk("strong"), "test", "test"))
+            return self._override_router[1]
+        if self._llm is not None:
+            return self._llm
+        tiers = {}
+        for tier, name in (("fast", a.bulk_provider), ("strong", a.interactive_provider)):
+            client, _why = self._provider(name)
+            tiers[tier] = (Guard(client, client.label, bool(getattr(client, "local", False)), self.db,
+                                 a.mask_cloud, a.mask_terms, tier) if client else None)
+        if not tiers["fast"] and not tiers["strong"]:
             return None
-        if self._llm is None:
-            g = self.cfg.google
-            self._llm = GeminiClient(self.google.access_token, g.project_id, g.location, g.fast_model, g.strong_model,
-                                     g.api_endpoint, g.enterprise_app_id, g.enterprise_location)
+        self._llm = Router(tiers["fast"], tiers["strong"], a.bulk_provider, a.interactive_provider)
         return self._llm
+
+    def ai_status(self) -> dict:
+        a = self.cfg.ai
+        out = {"mask_cloud": a.mask_cloud, "secrets": {k: bool(self.ai_secret(k)) for k in self.SECRET_KEYS}}
+        for tier, name in (("bulk", a.bulk_provider), ("interactive", a.interactive_provider)):
+            client, why = self._provider(name)
+            out[tier] = {"provider": name, "ready": client is not None, "reason": why,
+                         "local": bool(getattr(client, "local", False)) if client else name == "yerel",
+                         "label": client.label("fast" if tier == "bulk" else "strong") if client else ""}
+        out["connected"] = out["bulk"]["ready"] or out["interactive"]["ready"]
+        return out
+
+    def ai_test(self, name: str) -> dict:
+        client, why = self._provider(name)
+        if not client:
+            raise ValueError(f"Sağlayıcı kullanılamıyor: {why}")
+        return {"provider": name, **client.ping()}
+
+    def ai_log(self, limit: int = 100) -> list[dict]:
+        return self.db.query("SELECT l.*, m.code AS matter_code FROM ai_log l LEFT JOIN matters m ON m.id=l.matter_id "
+                             "ORDER BY l.id DESC LIMIT ?", [limit])
+
+    def set_matter_ai(self, mid: int, blocked: bool) -> dict:
+        self.db.update("matters", mid, {"ai_blocked": 1 if blocked else 0})
+        return {"matter_id": mid, "ai_blocked": bool(blocked)}
 
     def graph(self):
         if not self.ms.status().get("connected"):
@@ -168,7 +246,7 @@ class App:
         return r
 
     def status(self) -> dict:
-        return {"microsoft": self.ms.status(), "google": self.google.status(), "mail": self.mail_status(), "sync_interval": self.cfg.app.sync_interval_minutes,
+        return {"microsoft": self.ms.status(), "google": self.google.status(), "mail": self.mail_status(), "ai": self.ai_status(), "sync_interval": self.cfg.app.sync_interval_minutes,
                 "export_dir": self.cfg.app.export_dir,
                 "export_ok": bool(self.cfg.app.export_dir) and Path(self.cfg.app.export_dir).expanduser().is_dir(),
                 "export_all_matters": self.cfg.app.export_all_matters,

@@ -24,13 +24,22 @@ class LLMError(RuntimeError):
 
 
 class GeminiClient:
+    kind, local = "vertex", False
+
+    def label(self, model: str) -> str:
+        return f"Vertex AI · {self.models.get(model, model)}"
+
+    def ping(self) -> dict:
+        out = self.generate("Yalnızca TAMAM yaz.", model="fast", max_tokens=20)
+        return {"ok": True, "reply": out.strip()[:40]}
     def __init__(self, token_provider: Callable[[], str], project: str, location: str = "global",
                  fast_model: str = "gemini-3.5-flash", strong_model: str = "gemini-3.1-pro-preview",
                  api_endpoint: str = "", enterprise_app_id: str = "", enterprise_location: str = "global",
-                 timeout: int = 120):
+                 timeout: int = 120, api_key: str = ""):
         if not project:
             raise LLMError("Google Cloud proje kimliği (google.project_id) ayarlanmamış")
         self.token_provider = token_provider
+        self.api_key = api_key            # Vertex AI API anahtarı (OAuth yerine)
         self.project, self.location = project, location
         self.models = {"fast": fast_model, "strong": strong_model}
         host = api_endpoint or ("aiplatform.googleapis.com" if location == "global" else f"{location}-aiplatform.googleapis.com")
@@ -43,9 +52,9 @@ class GeminiClient:
     def _post(self, url: str, body: dict, extra_headers: dict | None = None) -> requests.Response:
         delay = 2.0
         for attempt in range(5):
-            headers = {"Authorization": f"Bearer {self.token_provider()}",
-                       "Content-Type": "application/json",
-                       "x-goog-user-project": self.project}
+            headers = ({"x-goog-api-key": self.api_key, "Content-Type": "application/json"} if self.api_key else
+                       {"Authorization": f"Bearer {self.token_provider()}", "Content-Type": "application/json",
+                        "x-goog-user-project": self.project})
             headers.update(extra_headers or {})
             r = self.session.post(url, json=body, headers=headers, timeout=self.timeout)
             if r.status_code in (429, 500, 502, 503, 504) and attempt < 4:

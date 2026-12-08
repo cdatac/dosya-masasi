@@ -28,7 +28,22 @@ CREATE TABLE IF NOT EXISTS matters (
   created_by TEXT DEFAULT 'user',
   verified INTEGER DEFAULT 1,
   keywords TEXT DEFAULT '',
-  notes TEXT DEFAULT ''
+  notes TEXT DEFAULT '',
+  ai_blocked INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS ai_log (
+  id {pk},
+  at TEXT,
+  provider TEXT,
+  local INTEGER DEFAULT 0,
+  tier TEXT,
+  task TEXT,
+  matter_id INTEGER,
+  chars_in INTEGER,
+  chars_out INTEGER,
+  masked INTEGER DEFAULT 0,
+  ok INTEGER DEFAULT 1,
+  error TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS parties (
   id {pk},
@@ -146,6 +161,9 @@ CREATE TABLE IF NOT EXISTS kv (
 """
 
 
+MIGRATIONS = [("matters", "ai_blocked", "INTEGER DEFAULT 0")]
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -171,6 +189,11 @@ class Database:
         with self.lock:
             for stmt in [s.strip() for s in schema.split(";") if s.strip()]:
                 self._raw(stmt)
+            for table, col, ddl in MIGRATIONS:          # eski veritabanlarına sonradan eklenen sütunlar
+                try:
+                    self._raw(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+                except Exception:
+                    pass                                 # sütun zaten var
 
     # -- düşük seviye -------------------------------------------------
     def _sql(self, sql: str) -> str:

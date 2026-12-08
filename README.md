@@ -165,6 +165,28 @@ doğrulama uyarısı. Taslak kural tabanlı üslup denetiminden geçer (“uzman
 “VAT (20%)”, “we are available”, “menfaat kontrolü”, “rekabet ekibi”, gizlilik başlığı, hitap/kapanış…).
 Taslak gönderilmez; avukat kopyalayıp Outlook'ta kullanır.
 
+### Yapay zekâ sağlayıcıları ve gizlilik
+
+**Bağlantılar → Yapay zekâ ve gizlilik.** İki iş grubu ayrı sağlayıcıya yönlendirilir (`[ai]` bölümü):
+
+| İş grubu | Ne içerir | Önerilen |
+|---|---|---|
+| `bulk_provider` — toplu işler | e-postayı dosyaya bağlama, özet, süre tespiti, arşiv | `yerel` (Ollama; veri ofisten çıkmaz) |
+| `interactive_provider` — avukatın başlattığı | dosyaya soru, yanıt taslağı, olgu çıkarma, bildirim formu | ZDR'li bulut (`openai` uyumlu uç ya da `vertex`) |
+
+- **yerel:** Ollama sunucusu (ör. ofisteki Mac mini: `http://macmini.local:11434`), `gemma4:12b` / `gemma4:31b`.
+  Sunucuda: `ollama pull gemma4:31b`. Ollama'nın kendi kimlik doğrulaması yoktur; yalnızca ofis ağına açın.
+- **openai:** OpenAI uyumlu Chat Completions ucu: Amazon Bedrock (`bedrock-mantle` uç, veri saklama modu `none`),
+  Azure OpenAI v1 (`api-key` başlığı otomatik), OpenAI, LM Studio, vLLM.
+- **vertex:** Google Cloud Vertex AI (Google ile giriş ya da Vertex AI API anahtarı).
+- API anahtarları `config.toml`'a yazılmaz; Windows DPAPI ile şifreli depoda tutulur.
+- **Maskeleme** (`mask_cloud`): yerel olmayan sağlayıcıya giden metinde kişi adları (gönderen adlarından), e-posta,
+  telefon, T.C. kimlik no (sağlama hanesiyle), IBAN, vergi no ve `mask_terms` ifadeleri yer tutucuya çevrilir,
+  yanıtta geri konur. Maskeleme açıkken taranmış belge (görüntü) buluta gönderilmez.
+- **Dosya bazında yasak:** dosya sayfasında “Yapay zekâyı kapat”; o dosya aday listelerine, bilgi bankası
+  sorularına ve hiçbir yapay zekâ çağrısına girmez (kurallarla dosyaya bağlama sürer).
+- **Gönderim kaydı:** her çağrı `ai_log` tablosuna yazılır (zaman, iş, dosya, sağlayıcı, yerel/bulut, karakter, maskelenen öğe).
+
 ### Microsoft 365 (Graph API)
 
 Entra ID'de şu sırayla bir uygulama kaydı oluşturun:

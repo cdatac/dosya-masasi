@@ -80,10 +80,40 @@ class GoogleConfig:
 
 
 @dataclass
+class AiConfig:
+    """Yapay zekâ sağlayıcıları ve gizlilik.
+
+    İki iş grubu ayrı sağlayıcıya yönlendirilebilir:
+      bulk        — arka planda kendiliğinden çalışan işler (e-postayı dosyaya bağlama, özet, süre tespiti,
+                    arşiv) → gizlilik için yerel model önerilir;
+      interactive — avukatın düğmeye basarak başlattığı işler (soru-cevap, yanıt taslağı, belgeden olgu
+                    çıkarma, bildirim formu).
+    Sağlayıcılar: vertex (Google Cloud, OAuth ya da API anahtarı), yerel (Ollama), openai (OpenAI uyumlu
+    uç: LM Studio, vLLM, Azure OpenAI v1…), kapali.
+    API anahtarları bu dosyada değil, Windows'un şifreli deposunda tutulur.
+    """
+    bulk_provider: str = "vertex"
+    interactive_provider: str = "vertex"
+    local_url: str = "http://localhost:11434"
+    local_fast_model: str = "gemma4:12b"
+    local_strong_model: str = "gemma4:31b"
+    local_context: int = 32768
+    openai_url: str = ""            # ör. https://KAYNAK.openai.azure.com/openai/v1
+    openai_fast_model: str = ""
+    openai_strong_model: str = ""
+    mask_cloud: bool = True         # yerel olmayan sağlayıcıya giden metinde kişisel veriler maskelenir
+    mask_terms: list[str] = field(default_factory=list)   # ayrıca her zaman maskelenecek ifadeler
+
+
+AI_PROVIDERS = ("vertex", "yerel", "openai", "kapali")
+
+
+@dataclass
 class Config:
     app: AppConfig = field(default_factory=AppConfig)
     microsoft: MicrosoftConfig = field(default_factory=MicrosoftConfig)
     google: GoogleConfig = field(default_factory=GoogleConfig)
+    ai: AiConfig = field(default_factory=AiConfig)
     source: str = ""
 
 
@@ -104,6 +134,7 @@ def load_config(path: str | None = None) -> Config:
             _apply(cfg.app, raw.get("app", {}))
             _apply(cfg.microsoft, raw.get("microsoft", {}))
             _apply(cfg.google, raw.get("google", {}))
+            _apply(cfg.ai, raw.get("ai", {}))
             cfg.source = os.path.abspath(c)
             break
     cfg.app.firm_domains = [d.lower() for d in cfg.app.firm_domains]
@@ -120,6 +151,8 @@ EDITABLE = {
     "microsoft": ["tenant_id", "client_id"],
     "google": ["mode", "project_id", "location", "api_endpoint", "fast_model", "strong_model", "client_id",
                "client_secret", "workforce_pool", "workforce_provider", "enterprise_app_id", "enterprise_location"],
+    "ai": ["bulk_provider", "interactive_provider", "local_url", "local_fast_model", "local_strong_model",
+           "local_context", "openai_url", "openai_fast_model", "openai_strong_model", "mask_cloud", "mask_terms"],
 }
 
 
@@ -199,6 +232,10 @@ def save_config(cfg: Config, changes: dict, path: str | None = None) -> str:
             if sec == "google" and k == "client_secret" and v and "@" in v:
                 raise ValueError("OAuth istemci gizli anahtarı bir e-posta ya da parola değildir; Google Cloud'da istemciyi "
                                  "oluştururken verilen “GOCSPX-…” değeridir. Google hesabınızın parolasını buraya yazmayın.")
+            if sec == "ai" and k.endswith("_provider") and v not in AI_PROVIDERS:
+                raise ValueError("Yapay zekâ sağlayıcısı: " + ", ".join(AI_PROVIDERS))
+            if sec == "ai" and k in ("local_url", "openai_url") and v and not re.match(r"^https?://", v):
+                raise ValueError("Adres http:// ya da https:// ile başlamalı")
             if sec == "google" and k == "mode" and v not in ("oauth", "wif"):
                 raise ValueError("mode 'oauth' ya da 'wif' olmalı")
             setattr(obj, k, v)

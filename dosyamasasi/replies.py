@@ -147,9 +147,14 @@ class ReplyDrafter:
         return out
 
     def draft(self, mid: int, question: str = "", email_id: int | None = None, notes: str = "") -> dict:
+        from .ai import ai_scope
+        with ai_scope(matter_id=mid, task="müvekkil yanıt taslağı"):
+            return self._draft(mid, question, email_id, notes)
+
+    def _draft(self, mid: int, question: str = "", email_id: int | None = None, notes: str = "") -> dict:
         llm = self.desk.llm_provider()
         if not llm:
-            raise RuntimeError("Gemini bağlı değil")
+            raise RuntimeError("Yapay zekâ bağlı değil")
         m = self.db.one("SELECT * FROM matters WHERE id=?", [mid])
         if not m:
             raise KeyError(mid)

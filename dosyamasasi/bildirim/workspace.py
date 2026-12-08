@@ -7,6 +7,8 @@ statü yükselir.
 """
 from __future__ import annotations
 
+from ..ai import scoped
+
 import hashlib
 import io
 import json
@@ -248,10 +250,11 @@ class Filings:
         p = next((x for x in pages if x["page"] == page), None)
         return {"filename": d["filename"], "page": page, "pages": len(pages), "text": p["text"] if p else ""}
 
+    @scoped("bildirim: belgeden olgu çıkarma")
     def extract(self, matter_id: int, doc_id: int) -> dict:
         llm = self.llm_provider()
         if not llm:
-            raise RuntimeError("Gemini bağlı değil")
+            raise RuntimeError("Yapay zekâ bağlı değil")
         f = self.get(matter_id)
         d = self.db.one("SELECT * FROM filing_docs WHERE id=? AND filing_id=?", [doc_id, f["id"]])
         if not d:
@@ -692,10 +695,11 @@ class Filings:
                          f"{v} {extra} | {STATUS_LABEL.get(x['status'])}")
         return "\n".join(lines) or "(olgu yok)"
 
+    @scoped("bildirim: form doldurma")
     def draft_answers(self, matter_id: int, qids: list[str] | None = None, overwrite_edited: bool = False) -> dict:
         llm = self.llm_provider()
         if not llm:
-            raise RuntimeError("Gemini bağlı değil")
+            raise RuntimeError("Yapay zekâ bağlı değil")
         f = self.get(matter_id)
         tpl, _ = self._template(f)
         case, answers = f["case"], f["answers"]
@@ -796,6 +800,7 @@ class Filings:
                 "form_scope": f["settings"].get("form_scope", "tam"), "form_scopes": FORM_SCOPES}
 
     # ============================================================ kontrol
+    @scoped("bildirim: form denetimi")
     def check(self, matter_id: int, use_llm: bool = False, external: dict | None = None) -> dict:
         """Form kontrolü. external verilirse (başkasının doldurduğu form) onun yanıtları denetlenir."""
         f = self.get(matter_id)
@@ -882,7 +887,7 @@ class Filings:
         if use_llm and tpl:
             llm = self.llm_provider()
             if not llm:
-                raise RuntimeError("Gemini bağlı değil")
+                raise RuntimeError("Yapay zekâ bağlı değil")
             qa = "\n\n".join(f"{q['id']}. {q['text'][:400]}\nYANIT: {(answers.get(q['id']) or {}).get('text', '')[:1500]}"
                              for q in tpl["questions"] if (answers.get(q["id"]) or {}).get("text"))
             out = llm.generate_json(f"Olgular:\n{self._facts_for_prompt(case)}\n\nForm:\n{qa}", REVIEW_SCHEMA,

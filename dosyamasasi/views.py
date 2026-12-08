@@ -5,6 +5,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 from .db import now_iso
+from .ai import ai_scope
 from .search import BM25
 from .service import EMAIL_TYPES, MATTER_TYPES, STAGES, Desk
 
@@ -204,11 +205,15 @@ class Views:
                 "found": True, "llm": True}
 
     def ask_matter(self, mid: int, question: str) -> dict:
-        return self._answer(question, self._chunks("WHERE matter_id=?", [mid]))
+        with ai_scope(matter_id=mid, task="dosyaya soru"):
+            return self._answer(question, self._chunks("WHERE matter_id=?", [mid]))
 
     def knowledge(self, question: str, include_open: bool = True) -> dict:
+        blocked = {r["id"] for r in self.db.query("SELECT id FROM matters WHERE COALESCE(ai_blocked,0)=1")}
         where = "" if include_open else "WHERE source='archive'"
-        res = self._answer(question, self._chunks(where, []), k=10)
+        chunks = [c for c in self._chunks(where, []) if c[1].get("matter_id") not in blocked]
+        with ai_scope(task="bilgi bankası sorusu"):
+            res = self._answer(question, chunks, k=10)
         llm = self.desk.llm_provider()
         if llm and getattr(llm, "enterprise_app_id", ""):
             try:
@@ -219,9 +224,13 @@ class Views:
 
     # ---------------------------------------------------------------- yapılandırılmış çıkarım
     def extract(self, mid: int) -> dict:
+        with ai_scope(matter_id=mid, task="dosya bilgisi çıkarma"):
+            return self._extract(mid)
+
+    def _extract(self, mid: int) -> dict:
         llm = self.desk.llm_provider()
         if not llm:
-            raise RuntimeError("Gemini bağlı değil")
+            raise RuntimeError("Yapay zekâ bağlı değil")
         chunks = self._chunks("WHERE matter_id=?", [mid])
         idx = BM25([(i, c[0]) for i, c in enumerate(chunks)])
         q = "işlem taraf devralma ortak girişim kontrol ciro eşik pazar yatay dikey örtüşme bildirim yetki kapanış"

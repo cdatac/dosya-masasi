@@ -28,5 +28,5 @@ coll = COLLECT(exe, a.binaries, a.datas, name="DosyaMasasi")
 if sys.platform == "darwin":
     app = BUNDLE(coll, name="DosyaMasasi.app", icon=icon, bundle_identifier="tr.av.dosyamasasi",
                  info_plist={"CFBundleDisplayName": "Dosya Masası", "CFBundleName": "Dosya Masası",
-                             "CFBundleShortVersionString": "0.4.4", "NSHighResolutionCapable": True,
+                             "CFBundleShortVersionString": "0.5.0", "NSHighResolutionCapable": True,
                              "LSApplicationCategoryType": "public.app-category.productivity"})

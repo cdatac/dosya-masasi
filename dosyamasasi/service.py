@@ -22,6 +22,7 @@ from typing import Callable
 from .config import Config
 from .db import Database, now_iso
 from .profiles import Profiles
+from .ai import ai_scope
 from .mailparse import attachment_text, domain_of, tr_lower
 from .search import BM25, tokens
 
@@ -277,7 +278,8 @@ class Desk:
         return "\n".join(parts)
 
     def candidates(self, e: dict, k: int = 3, include_closed: bool = False) -> list[dict]:
-        where = "" if include_closed else "WHERE status='acik'"
+        # Yapay zekâsı kapatılmış dosyalar yapay zekâya aday olarak bile gösterilmez
+        where = "WHERE COALESCE(ai_blocked,0)=0" + ("" if include_closed else " AND status='acik'")
         matters = self.db.query(f"SELECT * FROM matters {where}")
         if not matters:
             return []
@@ -303,7 +305,8 @@ class Desk:
             res = {"decision": "existing", "matter_id": mid, "method": method, "confidence": conf}
             if llm and mode == "live":
                 try:
-                    tri = self._triage(llm, e, [self.db.one("SELECT * FROM matters WHERE id=?", [mid])], mode)
+                    with ai_scope(matter_id=mid, task="e-posta özeti ve süre tespiti"):
+                        tri = self._triage(llm, e, [self.db.one("SELECT * FROM matters WHERE id=?", [mid])], mode)
                     self._apply_meta(e, tri)
                     self._add_deadlines(e, tri.get("deadlines") or [], mid)
                 except Exception as ex:
@@ -319,7 +322,8 @@ class Desk:
         cands = self.candidates(e, include_closed=(mode == "archive"))
         if llm:
             try:
-                tri = self._triage(llm, e, cands, mode)
+                with ai_scope(task="e-postayı dosyaya bağlama" + (" (arşiv)" if mode == "archive" else "")):
+                    tri = self._triage(llm, e, cands, mode)
             except Exception as ex:
                 log.warning("Gemini triage başarısız (%s): %s — sezgisel yönteme dönülüyor", email_id, ex)
                 tri = self._heuristic(e, cands)

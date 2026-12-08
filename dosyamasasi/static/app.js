@@ -73,7 +73,7 @@ async function renderShell(active) {
   const c = (ok) => `<span class="dot" style="background:${ok ? '#3FB68B' : '#F08C4A'};width:7px;height:7px"></span>`;
   document.getElementById('conn').innerHTML = st ? `
     <div>${c(st.mail.connected)}<span>${esc(st.mail.label)}</span><span class="s">${st.mail.connected ? 'bağlı' : 'bağlı değil'}</span></div>
-    <div>${c(st.google.connected)}<span>Gemini Enterprise</span><span class="s">${st.google.connected ? 'bağlı' : 'bağlı değil'}</span></div>` : '';
+    <div>${c(st.ai.connected)}<span>Yapay zekâ</span><span class="s">${aiShort(st.ai)}</span></div>` : '';
 }
 
 // ---------------------------------------------------------------- 1 · Günlük brifing
@@ -90,8 +90,8 @@ async function viewBriefing() {
     <button class="btn" id="syncbtn" type="button">Şimdi eşitle</button>
     <button class="btn pri" id="newm" type="button">+ Yeni dosya</button>
   </header>
-  ${state.status && (!state.status.mail.connected || !state.status.google.connected) ? `<a class="card" href="#/baglanti" style="display:flex;gap:14px;align-items:center;color:var(--ink);border-color:#F3C88B;background:#FFF8EC">
-    <span class="tag t-soon">Kurulum</span><span style="flex:1">${!state.status.mail.configured || !state.status.google.configured ? `Başlamak için Ayarlar'ı doldurun, sonra ${esc(state.status.mail.label)} ve Gemini Enterprise bağlantısını kurun.` : `${esc(state.status.mail.label)} ve Gemini Enterprise bağlantısını tamamlayın.`}</span><span>Bağlantılar →</span></a>` : ''}
+  ${state.status && (!state.status.mail.connected || !state.status.ai.connected) ? `<a class="card" href="#/baglanti" style="display:flex;gap:14px;align-items:center;color:var(--ink);border-color:#F3C88B;background:#FFF8EC">
+    <span class="tag t-soon">Kurulum</span><span style="flex:1">${!state.status.mail.configured ? `Başlamak için Ayarlar'ı doldurun, sonra ${esc(state.status.mail.label)} ve yapay zekâ bağlantısını kurun.` : !state.status.mail.connected ? `${esc(state.status.mail.label)} bağlantısını tamamlayın.` : 'Yapay zekâ bağlı değil: Bağlantılar → Yapay zekâ ve gizlilik.'}</span><span>Bağlantılar →</span></a>` : ''}
   <form class="ask" id="askform">
     <span style="color:var(--accent2)">${ico(SPARK)}</span>
     <label class="sr" for="askq">Gemini'ye sor</label>
@@ -321,6 +321,7 @@ async function viewMatter(id) {
       ${next ? `<div class="${c.cls}" style="border-radius:12px;padding:10px 14px;min-width:210px"><div style="font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.06em">Sıradaki süre</div>
         <div style="font-family:Manrope;font-size:17px;font-weight:800;margin-top:2px">${c.big} ${c.small} · ${trDate(next.due_date)}</div><div style="font-size:12.5px">${esc(next.title)}</div></div>` : ''}
       <div class="chips"><a class="btn sm ${m.matter_type === 'birlesme_devralma' ? 'pri' : ''}" href="#/bildirim/${m.id}">Bildirim çalışma alanı →</a>
+        <button class="btn sm ${m.ai_blocked ? 'pri' : 'ghost'}" id="aiblk" title="Bu dosyanın içeriği hiçbir yapay zekâya gönderilmez">${m.ai_blocked ? 'Yapay zekâ kapalı · aç' : 'Yapay zekâyı kapat'}</button>
         ${state.status?.export_dir ? '<button class="btn sm" id="mdexp" title="Yazışmaları NotebookLM için Markdown olarak dışa aktar">Markdown\'a aktar</button>' : ''}<button class="btn sm" id="edit">Düzenle</button></div>
     </div>
     <div class="kv">
@@ -379,6 +380,10 @@ async function viewMatter(id) {
   document.getElementById('stage').onchange = async (e) => { await api(`/api/matters/${id}`, { method: 'PATCH', body: JSON.stringify({ stage: e.target.value }) }); toast('Aşama güncellendi'); };
   const v = document.getElementById('verify'); if (v) v.onclick = async () => { await api(`/api/matters/${id}`, { method: 'PATCH', body: JSON.stringify({ verify: true }) }); viewMatter(id); };
   document.getElementById('edit').onclick = () => editMatterModal(m);
+  document.getElementById('aiblk').onclick = async () => {
+    if (!m.ai_blocked && !confirm('Bu dosyanın yazışmaları ve belgeleri hiçbir yapay zekâya gönderilmeyecek (özet, soru-cevap, yanıt taslağı, bildirim formu dahil). Devam edilsin mi?')) return;
+    await post(`/api/matters/${id}/ai`, { blocked: !m.ai_blocked }); toast(m.ai_blocked ? 'Yapay zekâ bu dosya için açıldı' : 'Yapay zekâ bu dosya için kapatıldı'); viewMatter(id);
+  };
   const mx = document.getElementById('mdexp');
   if (mx) mx.onclick = () => busy(mx, 'Aktarılıyor…', async () => { const r = await post(`/api/matters/${id}/export`); toast(`${r.threads} yazışma zinciri aktarıldı → ${r.folder}`); });
   const chat = document.getElementById('chat');
@@ -845,6 +850,82 @@ function bindMailCard(st) {
   };
 }
 const INP = 'height:38px;border:1px solid #D5DAE5;border-radius:10px;padding:0 10px';
+const PROVIDERS = [['yerel', 'Yerel model (Ollama) — veri ofisten çıkmaz'], ['vertex', 'Google Vertex AI (Gemini)'], ['openai', 'OpenAI uyumlu uç (Bedrock, Azure, OpenAI…)'], ['kapali', 'Kapalı']];
+function aiShort(a) {
+  const n = { yerel: 'yerel', vertex: 'Vertex', openai: 'bulut', kapali: '—' };
+  if (!a.connected) return 'bağlı değil';
+  return a.bulk.provider === a.interactive.provider ? n[a.bulk.provider] : `${n[a.bulk.provider]} + ${n[a.interactive.provider]}`;
+}
+function aiCard(st, d) {
+  const cfg = state.settings?.ai || {};
+  const tier = (key, title, sub) => { const t = d[key]; return `<div style="flex:1;min-width:260px;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px">
+      <div style="font-weight:600">${title}</div><div class="sub" style="line-height:1.45">${sub}</div>
+      <select data-tier="${key === 'bulk' ? 'bulk_provider' : 'interactive_provider'}" style="${INP}">${PROVIDERS.map(([v, l]) => `<option value="${v}" ${t.provider === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      ${t.ready ? `<span class="tag ${t.local ? 't-ok' : 't-acc'}" style="align-self:flex-start">${t.local ? 'Hazır · veri ofiste kalır' : 'Hazır · bulut' + (d.mask_cloud ? ', maskeli' : '')} · ${esc(t.label)}</span>`
+        : t.provider === 'kapali' ? '<span class="tag" style="align-self:flex-start">Kapalı</span>' : `<span class="tag t-soon" style="align-self:flex-start;white-space:normal">Hazır değil: ${esc(t.reason)}</span>`}
+    </div>`; };
+  const sec = (name) => d.secrets[name] ? '<span class="tag t-ok">anahtar kayıtlı</span>' : '<span class="sub">anahtar yok</span>';
+  const logRows = d.log.map((l) => `<tr><td class="sub" style="white-space:nowrap">${trDate(l.at, true)}</td><td>${esc(l.task || '—')}</td><td class="sub">${esc(l.matter_code || '—')}</td>
+      <td class="sub">${esc(l.provider)}</td><td>${l.local ? '<span class="tag t-ok">ofiste</span>' : '<span class="tag t-acc">bulut</span>'}</td><td class="sub">${l.chars_in.toLocaleString('tr-TR')} kr${l.masked ? ` · ${l.masked} maskeli` : ''}</td><td>${l.ok ? '' : `<span class="tag t-urg" title="${esc(l.error)}">hata</span>`}</td></tr>`).join('');
+  return `<section class="card" style="display:flex;flex-direction:column;gap:14px">
+    <div><div style="font-size:15.5px;font-weight:700">Yapay zekâ ve gizlilik</div>
+      <div class="sub" style="line-height:1.5">İki iş grubu ayrı sağlayıcıya gönderilebilir. Önerilen: arka plandaki toplu işler <b>yerel modelde</b> (müvekkil verisinin büyük kısmı hiç dışarı çıkmaz), avukatın başlattığı işler sıfır veri saklama (ZDR) güvenceli bir bulut modelinde. Bir dosya için yapay zekâ, dosya sayfasından tamamen kapatılabilir.</div></div>
+    <div class="chips" style="align-items:stretch">
+      ${tier('bulk', 'Arka plandaki toplu işler', 'E-postayı dosyaya bağlama, özet, süre tespiti, arşiv içe aktarma — kendiliğinden çalışır.')}
+      ${tier('interactive', 'Avukatın başlattığı işler', 'Dosyaya soru, yanıt taslağı, belgeden olgu çıkarma, bildirim formu — yalnızca düğmeye basınca.')}
+    </div>
+    <details ${d.bulk.provider === 'yerel' || d.interactive.provider === 'yerel' ? 'open' : ''}><summary style="cursor:pointer;font-weight:600">Yerel model (Ollama)</summary>
+      <form id="ailoc" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px">
+        <label class="field">Sunucu adresi<input name="local_url" value="${esc(cfg.local_url || '')}" placeholder="http://macmini.local:11434"></label>
+        <label class="field">Bağlam uzunluğu (token)<input name="local_context" type="number" value="${esc(String(cfg.local_context || 32768))}"></label>
+        <label class="field">Toplu işler modeli<input name="local_fast_model" value="${esc(cfg.local_fast_model || '')}" placeholder="gemma4:12b"></label>
+        <label class="field">Avukatın işleri modeli<input name="local_strong_model" value="${esc(cfg.local_strong_model || '')}" placeholder="gemma4:31b"></label>
+        <div class="chips" style="grid-column:1/-1"><button class="btn" type="submit">Kaydet</button><button class="btn" type="button" data-aitest="yerel">Bağlantıyı test et</button>
+          <span class="sub">Erişim anahtarı (sunucu korunuyorsa):</span>${sec('local_api_key')}<button class="btn sm ghost" type="button" data-secret="local_api_key">Anahtar gir</button></div>
+      </form></details>
+    <details ${d.bulk.provider === 'openai' || d.interactive.provider === 'openai' ? 'open' : ''}><summary style="cursor:pointer;font-weight:600">OpenAI uyumlu uç (Amazon Bedrock, Azure OpenAI, OpenAI, LM Studio…)</summary>
+      <form id="aioai" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px">
+        <label class="field" style="grid-column:1/-1">Adres (…/v1)<input name="openai_url" value="${esc(cfg.openai_url || '')}" placeholder="https://bedrock-mantle.eu-central-1.api.aws/v1 · https://KAYNAK.openai.azure.com/openai/v1"></label>
+        <label class="field">Toplu işler modeli<input name="openai_fast_model" value="${esc(cfg.openai_fast_model || '')}" placeholder="google.gemma-4-31b"></label>
+        <label class="field">Avukatın işleri modeli<input name="openai_strong_model" value="${esc(cfg.openai_strong_model || '')}"></label>
+        <div class="chips" style="grid-column:1/-1"><button class="btn" type="submit">Kaydet</button><button class="btn" type="button" data-aitest="openai">Bağlantıyı test et</button>
+          <span class="sub">API anahtarı:</span>${sec('openai_api_key')}<button class="btn sm ghost" type="button" data-secret="openai_api_key">Anahtar gir</button></div>
+        <div class="sub" style="grid-column:1/-1;line-height:1.45">Sıfır veri saklama sağlayıcı tarafında açılır: Bedrock'ta veri saklama modu <code>none</code>; Azure ve OpenAI'da ZDR / değiştirilmiş kötüye kullanım denetimi onayı.</div>
+      </form></details>
+    <details ${d.bulk.provider === 'vertex' || d.interactive.provider === 'vertex' ? 'open' : ''}><summary style="cursor:pointer;font-weight:600">Google Vertex AI (Gemini)</summary>
+      <div class="chips" style="margin-top:10px"><span class="sub">Proje, modeller ve Google ile giriş aşağıdaki Vertex AI kartında. Giriş yerine Vertex AI API anahtarı da kullanılabilir:</span>${sec('vertex_api_key')}
+        <button class="btn sm ghost" type="button" data-secret="vertex_api_key">Anahtar gir</button><button class="btn sm" type="button" data-aitest="vertex">Bağlantıyı test et</button></div>
+      <div class="sub" style="line-height:1.45;margin-top:6px">Sıfır veri saklama için Google Cloud'da Vertex AI önbelleğini kapatın; faturalı hesapta kötüye kullanım kaydı tutulmaz.</div></details>
+    <form id="aimask" style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px">
+      <label class="chips"><input type="checkbox" name="mask_cloud" ${d.mask_cloud ? 'checked' : ''}> <b style="font-weight:600">Buluta giden metinde kişisel verileri maskele</b></label>
+      <div class="sub" style="line-height:1.45">Kişi adları (yazışmalardaki gönderen adlarından), e-posta adresleri, telefon, T.C. kimlik no, IBAN ve vergi numarası yer tutucuyla değiştirilir ve yanıtta geri konur. Şirket adları ve rakamlar dosyanın özü olduğu için maskelenmez; aşağıya ekledikleriniz her zaman maskelenir. Yerel modele giden metin maskelenmez.</div>
+      <label class="field">Her zaman maskelenecek ifadeler (virgülle; ör. proje kod adları, müvekkil adları)<input name="mask_terms" value="${esc((cfg.mask_terms || []).join(', '))}"></label>
+      <div><button class="btn" type="submit">Kaydet</button></div></form>
+    <div style="border-top:1px solid var(--line);padding-top:12px"><div class="chips"><b style="font-weight:600;flex:1">Gönderim kaydı</b><span class="sub">Her yapay zekâ çağrısı: ne zaman, hangi iş, hangi dosya, nereye, ne kadar metin</span></div>
+      ${d.log.length ? `<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px"><tbody>${logRows}</tbody></table></div>` : '<div class="sub">Henüz gönderim yok.</div>'}</div>
+  </section>`;
+}
+function bindAi(st, d) {
+  document.querySelectorAll('[data-tier]').forEach((sel) => sel.onchange = async () => {
+    try { await post('/api/settings', { ai: { [sel.dataset.tier]: sel.value } }); toast('Kaydedildi'); } catch (e) { toast(e.message); }
+    state.settings = null; viewConnections(); renderShell('baglanti');
+  });
+  const save = (id, conv = (f) => Object.fromEntries(f)) => { const f = document.getElementById(id); if (f) f.onsubmit = async (e) => {
+    e.preventDefault(); try { await post('/api/settings', { ai: conv(new FormData(e.target)) }); toast('Kaydedildi'); } catch (er) { toast(er.message); }
+    state.settings = null; viewConnections(); renderShell('baglanti'); }; };
+  save('ailoc'); save('aioai');
+  save('aimask', (f) => ({ mask_cloud: !!f.get('mask_cloud'), mask_terms: f.get('mask_terms') }));
+  document.querySelectorAll('[data-aitest]').forEach((b) => b.onclick = () => busy(b, 'Deneniyor…', async () => {
+    try { const r = await post('/api/ai/test', { provider: b.dataset.aitest });
+      toast(r.missing?.length ? `Sunucu çalışıyor ama model eksik. Sunucuda çalıştırın: ${r.hint}` : `Bağlantı çalışıyor${r.reply ? ' · yanıt: ' + r.reply : ''}`);
+    } catch (e) { toast(e.message); } }));
+  document.querySelectorAll('[data-secret]').forEach((b) => b.onclick = () => modal(`<h2 style="margin:0">API anahtarı</h2>
+    <div class="sub">Anahtar ayar dosyasına yazılmaz; Windows'un şifreli deposunda (DPAPI) saklanır. Silmek için boş bırakıp kaydedin.</div>
+    <input id="secv" type="password" autocomplete="off" style="${INP}" placeholder="Anahtarı yapıştırın">
+    <div class="chips" style="justify-content:flex-end"><button class="btn" data-close>Vazgeç</button><button class="btn pri" id="secs">Kaydet</button></div>`, (box) => {
+    box.querySelector('#secs').onclick = async () => { try { await post('/api/ai/secret', { name: b.dataset.secret, value: box.querySelector('#secv').value }); closeModal(); toast('Kaydedildi'); viewConnections(); renderShell('baglanti'); } catch (e) { toast(e.message); } };
+  }));
+}
 const pickBtn = (target, title, submit = false) => `<button class="btn" type="button" data-pick="${target}" data-title="${esc(title)}" ${submit ? 'data-submit="1"' : ''}>Gözat…</button>`;
 function bindPickers(root = document) {
   root.querySelectorAll('[data-pick]').forEach((b) => b.onclick = async () => {
@@ -966,7 +1047,8 @@ function bindExportRules(st, sr) {
   });
 }
 async function viewConnections() {
-  const [st, pr, sr] = await Promise.all([api('/api/status'), api('/api/profiles'), api('/api/style-rules')]);
+  const [st, pr, sr, aiData, setv] = await Promise.all([api('/api/status'), api('/api/profiles'), api('/api/style-rules'), api('/api/ai?limit=12'), api('/api/settings')]);
+  state.settings = setv.values;
   const ar = st.archive;
   const pctDone = ar && ar.zincir ? Math.round((ar.islenen_zincir / ar.zincir) * 100) : 0;
   const card = (n, title, sub, s, which, extra = '') => `<section class="card" style="display:flex;flex-direction:column;gap:12px">
@@ -979,7 +1061,8 @@ async function viewConnections() {
     <p class="sub" style="margin:6px 0 0">Giriş sistem tarayıcınızda açılır; parolanız uygulamaya girmez. Ayar dosyası: ${esc(st.config_file || 'bulunamadı (varsayılanlar kullanılıyor)')}</p></div>
   ${mailCard(st)}
   ${profilesCard(pr, st)}
-  ${card(2, 'Gemini Enterprise', `Proje ${esc(st.google.project || '—')} · ${esc(st.google.location)} · ${st.google.mode === 'wif' ? 'Microsoft hesabıyla tek giriş (Workforce Identity Federation)' : 'Google hesabıyla OAuth'}`, st.google, 'google',
+  ${aiCard(st, aiData)}
+  ${card(2, 'Google Cloud · Vertex AI (Gemini)', `Proje ${esc(st.google.project || '—')} · ${esc(st.google.location)} · ${st.google.mode === 'wif' ? 'Microsoft hesabıyla tek giriş (Workforce Identity Federation)' : 'Google hesabıyla OAuth'}`, st.google, 'google',
     `<div class="sub">Modeller: ${esc(st.google.models.join(' (toplu işler) · '))} (muhakeme)${st.google.enterprise_app ? ' · Gemini Enterprise uygulaması bağlı' : ''}</div>`)}
   <section class="card" style="display:flex;flex-direction:column;gap:12px">
     <div style="font-size:15.5px;font-weight:700">3 · Geçmiş e-posta arşivini içe aktar</div>
@@ -987,7 +1070,7 @@ async function viewConnections() {
       Gemini bağlıysa her yazışma zinciri bir kez değerlendirilir ve dosyalara dağıtılır; eski işler <b>arşiv</b> durumunda açılır.</div>
     <form id="arch" class="chips"><input name="path" placeholder="Örn. C:\\Users\\Ad\\Desktop\\eposta-arsivi" style="flex:1;min-width:280px;height:40px;border:1px solid #D5DAE5;border-radius:10px;padding:0 12px" value="${esc(ar?.path || '')}">
       ${pickBtn('#arch [name=path]', 'E-posta arşivinin bulunduğu klasörü seçin')}
-      <label class="chips sub"><input type="checkbox" name="use_llm" ${st.google.connected ? 'checked' : ''}> Gemini ile dosyalara dağıt</label>
+      <label class="chips sub"><input type="checkbox" name="use_llm" ${st.ai.bulk.ready ? 'checked' : ''}> Yapay zekâ ile dosyalara dağıt</label>
       <button class="btn pri" type="submit" ${st.jobs?.archive?.running ? 'disabled' : ''}>İçe aktar</button></form>
     ${ar ? `<div><div class="chips sub" style="margin-bottom:6px"><b style="color:var(--ink)">${esc(ar.faz)}</b><span>okunan ${ar.okunan} · yeni ${ar.yeni} · zincir ${ar.islenen_zincir}/${ar.zincir} · bağlanan ${ar.bagli} · yeni dosya ${ar.yeni_dosya} · dosyasız ${ar.dosyasiz}</span></div>
       <div class="progress"><div style="width:${ar.faz === 'tamamlandı' ? 100 : pctDone}%"></div></div>
@@ -1001,6 +1084,7 @@ async function viewConnections() {
   bindMailCard(st);
   bindProfiles(pr);
   bindExportRules(st, sr);
+  bindAi(st, aiData);
   bindPickers();
   document.querySelectorAll('[data-login]').forEach((b) => b.onclick = async () => {
     b.disabled = true; b.textContent = 'Tarayıcıda giriş bekleniyor…';
@@ -1043,6 +1127,16 @@ const SETTINGS_FORM = [
     ['google', 'fast_model', 'Hızlı model (toplu işler)'],
     ['google', 'strong_model', 'Güçlü model (soru-cevap)'],
     ['google', 'enterprise_app_id', 'Gemini Enterprise uygulama kimliği (isteğe bağlı)'],
+  ]],
+  ['Yapay zekâ sağlayıcıları (ayrıntı: Yapay zekâ ve gizlilik kartı)', [
+    ['ai', 'bulk_provider', 'Arka plandaki toplu işler', '', PROVIDERS],
+    ['ai', 'interactive_provider', 'Avukatın başlattığı işler', '', PROVIDERS],
+    ['ai', 'local_url', 'Yerel model sunucusu', 'http://macmini.local:11434'],
+    ['ai', 'local_fast_model', 'Yerel toplu işler modeli', 'gemma4:12b'],
+    ['ai', 'local_strong_model', 'Yerel avukat işleri modeli', 'gemma4:31b'],
+    ['ai', 'openai_url', 'OpenAI uyumlu uç adresi (…/v1)'],
+    ['ai', 'openai_fast_model', 'OpenAI uyumlu toplu işler modeli'],
+    ['ai', 'openai_strong_model', 'OpenAI uyumlu avukat işleri modeli'],
   ]],
   ['Yapay zekâ eşikleri', [
     ['app', 'auto_link_threshold', 'Dosyaya kendiliğinden bağlama eşiği (0–1)'],
