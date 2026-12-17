@@ -5,7 +5,8 @@ Uygulamanın geri kalanı yalnızca şu arayüzü bilir (GeminiClient ile aynı)
     generate_json(prompt, schema, model=..., system="") -> dict
     generate_json_with_file(prompt, schema, file_bytes, mime, model=..., system="") -> dict
 "fast" = arka planda kendiliğinden çalışan toplu işler, "strong" = avukatın başlattığı işler.
-Router bu iki grubu ayrı sağlayıcılara (ör. toplu → yerel model, isteğe bağlı → Vertex AI) yönlendirir.
+Router bu iki grubu ayrı sağlayıcılara (ör. toplu → yerel model, isteğe bağlı → Claude ya da Vertex AI)
+yönlendirir.
 
 Guard her çağrıyı sarar:
   * Dosya bazında yasak: çağrı yapay zekâsı kapatılmış bir dosya için yapılıyorsa reddedilir.
@@ -211,6 +212,144 @@ class OpenAICompatClient:
     def ping(self) -> dict:
         out = self.generate("Yalnızca TAMAM yaz.", model="fast", max_tokens=10)
         return {"ok": True, "reply": out.strip()[:40]}
+
+
+class ClaudeClient:
+    """Anthropic Claude — Messages API. Üç yol:
+      google    — Google Cloud'da Claude (Vertex AI, rawPredict); Google ile giriş (OAuth)
+      anthropic — Claude API (api.anthropic.com); API anahtarı
+      bedrock   — Amazon Bedrock (InvokeModel); Bedrock API anahtarı
+
+    Sıfır veri saklama (ZDR) ve Enterprise Frontier Safeguards (EFS) hesap/çalışma alanı düzeyinde açılır;
+    istek tarafında yapılacak tek şey, istekler bir yazılım sağlayıcısının hesabından yapılıyorsa büronun
+    kullanıcı profili kimliğini (uprof_…) her isteğe eklemektir: Claude API ve Google Cloud'da
+    `anthropic-user-profile-id` başlığında, Bedrock'ta istek gövdesindeki `user_profile_id` alanında.
+    Yapılandırılmış yanıt, tek araçlı zorunlu araç çağrısıyla alınır (üç yolda da aynı çalışır).
+    """
+    kind, local = "claude", False
+    PLATFORMS = ("google", "anthropic", "bedrock")
+    PLATFORM_LABELS = {"google": "Google Cloud", "anthropic": "Claude API", "bedrock": "Amazon Bedrock"}
+
+    def __init__(self, platform: str, fast_model: str, strong_model: str, *, token_provider=None, api_key: str = "",
+                 project: str = "", region: str = "", user_profile_id: str = "", api_version: str = "2023-06-01",
+                 timeout: int = 300):
+        if platform not in self.PLATFORMS:
+            raise LLMError(f"Claude platformu: {', '.join(self.PLATFORMS)}")
+        self.platform, self.models = platform, {"fast": fast_model, "strong": strong_model or fast_model}
+        self.token_provider, self.api_key, self.project = token_provider, api_key, project
+        self.region, self.user_profile_id, self.api_version = region, user_profile_id, api_version
+        self.timeout, self.session = timeout, requests.Session()
+
+    def label(self, model: str) -> str:
+        return f"Claude · {self.PLATFORM_LABELS[self.platform]} · {self.models.get(model, model)}"
+
+    # ------------------------------------------------------------- istek
+    def _endpoint(self, model_id: str) -> tuple[str, dict]:
+        if self.platform == "anthropic":
+            h = {"x-api-key": self.api_key, "anthropic-version": self.api_version}
+            if self.user_profile_id:
+                h["anthropic-user-profile-id"] = self.user_profile_id
+            return "https://api.anthropic.com/v1/messages", h
+        if self.platform == "google":
+            loc = self.region or "global"
+            host = "aiplatform.googleapis.com" if loc == "global" else f"{loc}-aiplatform.googleapis.com"
+            token = self.token_provider() if self.token_provider else ""
+            h = {"Authorization": f"Bearer {token}", "x-goog-user-project": self.project}
+            if self.user_profile_id:
+                h["anthropic-user-profile-id"] = self.user_profile_id
+            return (f"https://{host}/v1/projects/{self.project}/locations/{loc}/publishers/anthropic/models/"
+                    f"{model_id}:rawPredict"), h
+        from urllib.parse import quote
+        return (f"https://bedrock-runtime.{self.region or 'eu-central-1'}.amazonaws.com/model/"
+                f"{quote(model_id, safe='')}/invoke"), {"Authorization": f"Bearer {self.api_key}"}
+
+    def _body(self, model_id, system, content, max_tokens, schema) -> dict:
+        body = {"max_tokens": max_tokens, "messages": [{"role": "user", "content": content}]}
+        if system:
+            body["system"] = system
+        if self.platform == "anthropic":
+            body["model"] = model_id
+        elif self.platform == "google":
+            body["anthropic_version"] = "vertex-2023-10-16"
+        else:
+            body["anthropic_version"] = "bedrock-2023-05-31"
+            if self.user_profile_id:            # Bedrock başlığı okumaz; kimlik gövdeye yazılır
+                body["user_profile_id"] = self.user_profile_id
+        if schema is not None:
+            body["tools"] = [{"name": "yanit", "description": "Yanıtı bu şemaya uygun olarak ver.",
+                              "input_schema": to_json_schema(schema)}]
+            body["tool_choice"] = {"type": "tool", "name": "yanit"}
+        return body
+
+    def _call(self, prompt, *, model="fast", system="", schema=None, max_tokens=8192, file_bytes=None, file_mime=""):
+        model_id = self.models.get(model, model)
+        if not model_id:
+            raise LLMError("Claude model adı girilmemiş")
+        content: list | str = prompt
+        if file_bytes is not None:
+            import base64
+            data = base64.b64encode(file_bytes).decode()
+            mime = file_mime or "application/pdf"
+            block = ({"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": data}}
+                     if mime == "application/pdf" else
+                     {"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}})
+            content = [block, {"type": "text", "text": prompt}]
+        url, headers = self._endpoint(model_id)
+        headers["Content-Type"] = "application/json"
+        body = self._body(model_id, system, content, max_tokens, schema)
+        delay = 2.0
+        for attempt in range(5):
+            try:
+                r = self.session.post(url, json=body, headers=headers, timeout=self.timeout)
+            except requests.RequestException as e:
+                raise LLMError(f"Claude'a ulaşılamadı: {e}") from e
+            if r.status_code in (429, 500, 502, 503, 504, 529) and attempt < 4:
+                time.sleep(delay)
+                delay *= 2
+                continue
+            if r.status_code in (401, 403):
+                raise LLMError(f"Claude erişimi reddedildi ({r.status_code}): anahtarı ya da Google girişini, "
+                               f"projede Claude modelinin etkin olduğunu kontrol edin. {r.text[:200]}")
+            if r.status_code >= 400:
+                raise LLMError(f"Claude {r.status_code}: {r.text[:300]}")
+            try:
+                return r.json()
+            except ValueError:
+                raise LLMError(f"Beklenmeyen yanıt: {r.text[:300]}")
+        raise LLMError("Claude yanıt vermedi")
+
+    @staticmethod
+    def _text(resp: dict) -> str:
+        return "".join(b.get("text", "") for b in resp.get("content", []) if b.get("type") == "text")
+
+    @staticmethod
+    def _tool(resp: dict) -> dict:
+        for b in resp.get("content", []):
+            if b.get("type") == "tool_use":
+                return b.get("input") or {}
+        txt = ClaudeClient._text(resp)
+        if txt:
+            return parse_json(txt)
+        raise LLMError("Claude yapılandırılmış yanıt vermedi")
+
+    def generate(self, prompt, *, model="fast", system="", schema=None, max_tokens=8192, file_bytes=None, file_mime=""):
+        resp = self._call(prompt, model=model, system=system, schema=schema, max_tokens=max_tokens,
+                          file_bytes=file_bytes, file_mime=file_mime)
+        return json.dumps(self._tool(resp), ensure_ascii=False) if schema is not None else self._text(resp)
+
+    def generate_json(self, prompt, schema, *, model="fast", system=""):
+        return self._tool(self._call(prompt, model=model, system=system, schema=schema))
+
+    def generate_json_with_file(self, prompt, schema, file_bytes, mime, *, model="strong", system=""):
+        return self._tool(self._call(prompt, model=model, system=system, schema=schema,
+                                     file_bytes=file_bytes, file_mime=mime))
+
+    def ping(self) -> dict:
+        out = self.generate("Yalnızca TAMAM yaz.", model="fast", max_tokens=20)
+        return {"ok": True, "reply": out.strip()[:40]}
+
+
+UPROF_RE = re.compile(r"^uprof_[A-Za-z0-9]{6,64}$")
 
 
 def vertex_label(client, model: str) -> str:

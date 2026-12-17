@@ -15,7 +15,7 @@ from .outlook_local import OutlookDesktop, OutlookError, sync_outlook
 from .watch import scan_watch_folder
 from .export import export_changed, export_matter
 from .replies import ReplyDrafter
-from .ai import Guard, OllamaClient, OpenAICompatClient, Router
+from .ai import ClaudeClient, Guard, OllamaClient, OpenAICompatClient, Router
 from .service import Desk
 from .views import Views
 
@@ -79,7 +79,7 @@ class App:
 
     # ------------------------------------------------------------ sağlayıcılar
     # ------------------------------------------------------------ yapay zekâ
-    SECRET_KEYS = ("vertex_api_key", "openai_api_key", "local_api_key")
+    SECRET_KEYS = ("vertex_api_key", "openai_api_key", "local_api_key", "claude_api_key")
 
     def ai_secret(self, name: str) -> str:
         v = self.store.get(f"ai:{name}")
@@ -118,6 +118,21 @@ class App:
                 return None, "Google ile giriş yapılmamış (ya da Vertex AI API anahtarı girilmemiş)"
             return GeminiClient(self.google.access_token, g.project_id, g.location, g.fast_model, g.strong_model,
                                 g.api_endpoint, g.enterprise_app_id, g.enterprise_location, api_key=key), ""
+        if name == "claude":
+            key = self.ai_secret("claude_api_key")
+            if not a.claude_fast_model:
+                return None, "Claude model adı girilmemiş"
+            if a.claude_platform == "google":
+                if not g.project_id:
+                    return None, "Google Cloud proje kimliği girilmemiş"
+                if not (self.google.configured and self.google.status().get("connected")):
+                    return None, "Google ile giriş yapılmamış"
+            elif not key:
+                return None, ("Claude API anahtarı girilmemiş" if a.claude_platform == "anthropic"
+                              else "Bedrock API anahtarı girilmemiş")
+            return ClaudeClient(a.claude_platform, a.claude_fast_model, a.claude_strong_model,
+                                token_provider=self.google.access_token, api_key=key, project=g.project_id,
+                                region=a.claude_region, user_profile_id=a.claude_user_profile_id), ""
         return None, f"bilinmeyen sağlayıcı: {name}"
 
     def llm(self):

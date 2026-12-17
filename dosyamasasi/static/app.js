@@ -850,9 +850,9 @@ function bindMailCard(st) {
   };
 }
 const INP = 'height:38px;border:1px solid #D5DAE5;border-radius:10px;padding:0 10px';
-const PROVIDERS = [['yerel', 'Yerel model (Ollama) — veri ofisten çıkmaz'], ['vertex', 'Google Vertex AI (Gemini)'], ['openai', 'OpenAI uyumlu uç (Bedrock, Azure, OpenAI…)'], ['kapali', 'Kapalı']];
+const PROVIDERS = [['yerel', 'Yerel model (Ollama) — veri ofisten çıkmaz'], ['claude', 'Anthropic Claude (ZDR / EFS)'], ['vertex', 'Google Vertex AI (Gemini)'], ['openai', 'OpenAI uyumlu uç (Bedrock, Azure, OpenAI…)'], ['kapali', 'Kapalı']];
 function aiShort(a) {
-  const n = { yerel: 'yerel', vertex: 'Vertex', openai: 'bulut', kapali: '—' };
+  const n = { yerel: 'yerel', claude: 'Claude', vertex: 'Vertex', openai: 'bulut', kapali: '—' };
   if (!a.connected) return 'bağlı değil';
   return a.bulk.provider === a.interactive.provider ? n[a.bulk.provider] : `${n[a.bulk.provider]} + ${n[a.interactive.provider]}`;
 }
@@ -882,6 +882,17 @@ function aiCard(st, d) {
         <label class="field">Avukatın işleri modeli<input name="local_strong_model" value="${esc(cfg.local_strong_model || '')}" placeholder="gemma4:31b"></label>
         <div class="chips" style="grid-column:1/-1"><button class="btn" type="submit">Kaydet</button><button class="btn" type="button" data-aitest="yerel">Bağlantıyı test et</button>
           <span class="sub">Erişim anahtarı (sunucu korunuyorsa):</span>${sec('local_api_key')}<button class="btn sm ghost" type="button" data-secret="local_api_key">Anahtar gir</button></div>
+      </form></details>
+    <details ${d.bulk.provider === 'claude' || d.interactive.provider === 'claude' ? 'open' : ''}><summary style="cursor:pointer;font-weight:600">Anthropic Claude (sıfır veri saklama / Enterprise Frontier Safeguards)</summary>
+      <form id="aicl" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px">
+        <label class="field">Platform<select name="claude_platform" style="${INP}">${[['google', 'Google Cloud (Google ile giriş)'], ['anthropic', 'Claude API (api.anthropic.com)'], ['bedrock', 'Amazon Bedrock']].map(([v, l]) => `<option value="${v}" ${(cfg.claude_platform || 'google') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="field">Bölge<input name="claude_region" value="${esc(cfg.claude_region || '')}" placeholder="global · europe-west1 · eu-central-1"></label>
+        <label class="field">Toplu işler modeli<input name="claude_fast_model" value="${esc(cfg.claude_fast_model || '')}" placeholder="claude-haiku-5-5"></label>
+        <label class="field">Avukatın işleri modeli<input name="claude_strong_model" value="${esc(cfg.claude_strong_model || '')}" placeholder="claude-opus-5-5 · claude-fable-5-2"></label>
+        <label class="field" style="grid-column:1/-1">Kullanıcı profili kimliği (yalnızca yazılım sağlayıcısının hesabı kullanılıyorsa)<input name="claude_user_profile_id" value="${esc(cfg.claude_user_profile_id || '')}" placeholder="uprof_…"></label>
+        <div class="chips" style="grid-column:1/-1"><button class="btn" type="submit">Kaydet</button><button class="btn" type="button" data-aitest="claude">Bağlantıyı test et</button>
+          <span class="sub">API anahtarı (Claude API ya da Bedrock):</span>${sec('claude_api_key')}<button class="btn sm ghost" type="button" data-secret="claude_api_key">Anahtar gir</button></div>
+        <div class="sub" style="grid-column:1/-1;line-height:1.45">Google Cloud'da proje, Vertex AI kartındaki projedir; giriş Google hesabıyla yapılır. Sıfır veri saklama ve EFS hesap düzeyinde açılır (Google Cloud ve Bedrock'ta bulut sağlayıcı, Claude API'de Anthropic üzerinden). EFS'de kötüye kullanım izleme kayıtları büronun kendi bulut deposunda, büronun anahtarıyla şifreli tutulur.</div>
       </form></details>
     <details ${d.bulk.provider === 'openai' || d.interactive.provider === 'openai' ? 'open' : ''}><summary style="cursor:pointer;font-weight:600">OpenAI uyumlu uç (Amazon Bedrock, Azure OpenAI, OpenAI, LM Studio…)</summary>
       <form id="aioai" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px">
@@ -913,7 +924,7 @@ function bindAi(st, d) {
   const save = (id, conv = (f) => Object.fromEntries(f)) => { const f = document.getElementById(id); if (f) f.onsubmit = async (e) => {
     e.preventDefault(); try { await post('/api/settings', { ai: conv(new FormData(e.target)) }); toast('Kaydedildi'); } catch (er) { toast(er.message); }
     state.settings = null; viewConnections(); renderShell('baglanti'); }; };
-  save('ailoc'); save('aioai');
+  save('ailoc'); save('aioai'); save('aicl');
   save('aimask', (f) => ({ mask_cloud: !!f.get('mask_cloud'), mask_terms: f.get('mask_terms') }));
   document.querySelectorAll('[data-aitest]').forEach((b) => b.onclick = () => busy(b, 'Deneniyor…', async () => {
     try { const r = await post('/api/ai/test', { provider: b.dataset.aitest });
@@ -1134,6 +1145,11 @@ const SETTINGS_FORM = [
     ['ai', 'local_url', 'Yerel model sunucusu', 'http://macmini.local:11434'],
     ['ai', 'local_fast_model', 'Yerel toplu işler modeli', 'gemma4:12b'],
     ['ai', 'local_strong_model', 'Yerel avukat işleri modeli', 'gemma4:31b'],
+    ['ai', 'claude_platform', 'Claude platformu', '', [['google', 'Google Cloud'], ['anthropic', 'Claude API'], ['bedrock', 'Amazon Bedrock']]],
+    ['ai', 'claude_region', 'Claude bölgesi'],
+    ['ai', 'claude_fast_model', 'Claude toplu işler modeli'],
+    ['ai', 'claude_strong_model', 'Claude avukat işleri modeli'],
+    ['ai', 'claude_user_profile_id', 'Claude kullanıcı profili kimliği (uprof_…)'],
     ['ai', 'openai_url', 'OpenAI uyumlu uç adresi (…/v1)'],
     ['ai', 'openai_fast_model', 'OpenAI uyumlu toplu işler modeli'],
     ['ai', 'openai_strong_model', 'OpenAI uyumlu avukat işleri modeli'],

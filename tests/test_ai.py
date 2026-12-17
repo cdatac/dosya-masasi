@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from dosyamasasi.ai import (AIBlocked, Guard, Masker, OllamaClient, OpenAICompatClient, Router, ai_scope,
+from dosyamasasi.ai import (AIBlocked, ClaudeClient, Guard, Masker, OllamaClient, OpenAICompatClient, Router, ai_scope,
                             person_names, to_json_schema)
 from dosyamasasi.app import App
 from dosyamasasi.config import Config
@@ -198,3 +198,72 @@ def test_blocked_matter_hidden_from_ai(core):
     assert seen and all("gizli ciro" not in p for p in seen)
     with pytest.raises(Exception, match="kapalı"):
         core.views.ask_matter(b, "ciro")
+
+
+def _claude_capture(monkeypatch, c, reply):
+    calls = []
+
+    def post(url, json=None, headers=None, timeout=None):
+        calls.append((url, json, headers))
+        return reply(len(calls))
+    monkeypatch.setattr(c.session, "post", post)
+    return calls
+
+
+def test_claude_google_profile_header_and_tool_json(monkeypatch):
+    c = ClaudeClient("google", "claude-haiku-5-5", "claude-opus-5-5", token_provider=lambda: "tok",
+                     project="elig-dosya-masasi", region="europe-west1", user_profile_id="uprof_011CZkZCu8hG")
+    calls = _claude_capture(monkeypatch, c, lambda n: Resp(200, {"content": [
+        {"type": "tool_use", "name": "yanit", "input": {"dosya": "A-12"}}]}))
+    assert c.generate_json("soru", {"type": "OBJECT", "properties": {"dosya": {"type": "STRING"}}},
+                           model="strong", system="kurallar") == {"dosya": "A-12"}
+    url, body, h = calls[0]
+    assert url == ("https://europe-west1-aiplatform.googleapis.com/v1/projects/elig-dosya-masasi/locations/"
+                   "europe-west1/publishers/anthropic/models/claude-opus-5-5:rawPredict")
+    assert h["Authorization"] == "Bearer tok" and h["anthropic-user-profile-id"] == "uprof_011CZkZCu8hG"
+    assert body["anthropic_version"] == "vertex-2023-10-16" and "model" not in body and "user_profile_id" not in body
+    assert body["system"] == "kurallar" and body["tool_choice"] == {"type": "tool", "name": "yanit"}
+    assert body["tools"][0]["input_schema"]["properties"]["dosya"]["type"] == "string"
+    assert c.label("strong") == "Claude · Google Cloud · claude-opus-5-5" and not c.local
+
+
+def test_claude_bedrock_body_profile_and_retry(monkeypatch):
+    c = ClaudeClient("bedrock", "eu.anthropic.claude-haiku-5-5", "", api_key="bk", region="eu-central-1",
+                     user_profile_id="uprof_abcdef12")
+    monkeypatch.setattr("dosyamasasi.ai.time.sleep", lambda s: None)
+    calls = _claude_capture(monkeypatch, c, lambda n: Resp(529, text="overloaded") if n == 1 else
+                            Resp(200, {"content": [{"type": "text", "text": "TAMAM"}]}))
+    assert c.ping() == {"ok": True, "reply": "TAMAM"}
+    url, body, h = calls[1]
+    assert url == "https://bedrock-runtime.eu-central-1.amazonaws.com/model/eu.anthropic.claude-haiku-5-5/invoke"
+    assert body["user_profile_id"] == "uprof_abcdef12" and "anthropic-user-profile-id" not in h
+    assert body["anthropic_version"] == "bedrock-2023-05-31" and h["Authorization"] == "Bearer bk"
+
+
+def test_claude_api_and_file_block(monkeypatch):
+    c = ClaudeClient("anthropic", "claude-haiku-5-5", "claude-fable-5-2", api_key="sk-ant")
+    calls = _claude_capture(monkeypatch, c, lambda n: Resp(200, {"content": [
+        {"type": "text", "text": '```json\n{"ok": true}\n```'}]}))
+    assert c.generate_json_with_file("oku", {"type": "OBJECT"}, b"%PDF", "application/pdf") == {"ok": True}
+    url, body, h = calls[0]
+    assert url == "https://api.anthropic.com/v1/messages" and body["model"] == "claude-fable-5-2"
+    assert h["x-api-key"] == "sk-ant" and "anthropic-user-profile-id" not in h
+    assert body["messages"][0]["content"][0]["type"] == "document"
+
+
+def test_app_claude_provider(core, tmp_path):
+    core.cfg.source = str(tmp_path / "config.toml")
+    core.save_settings({"ai": {"interactive_provider": "claude", "claude_platform": "anthropic"}})
+    assert "Claude API anahtarı" in core.ai_status()["interactive"]["reason"]
+    core.set_ai_secret("claude_api_key", "sk-ant-1")
+    core._wire()
+    st = core.ai_status()["interactive"]
+    assert st["ready"] and st["label"] == "Claude · Claude API · claude-opus-5-5"
+    core.save_settings({"ai": {"claude_platform": "google"}})
+    assert "proje kimliği" in core.ai_status()["interactive"]["reason"]
+    with pytest.raises(ValueError, match="uprof_"):
+        core.save_settings({"ai": {"claude_user_profile_id": "buro-7"}})
+    with pytest.raises(ValueError, match="platformu"):
+        core.save_settings({"ai": {"claude_platform": "azure"}})
+    core.save_settings({"ai": {"claude_user_profile_id": "uprof_011CZkZCu8hG"}})
+    assert core.cfg.ai.claude_user_profile_id == "uprof_011CZkZCu8hG"

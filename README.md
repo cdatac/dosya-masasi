@@ -172,13 +172,25 @@ Taslak gönderilmez; avukat kopyalayıp Outlook'ta kullanır.
 | İş grubu | Ne içerir | Önerilen |
 |---|---|---|
 | `bulk_provider` — toplu işler | e-postayı dosyaya bağlama, özet, süre tespiti, arşiv | `yerel` (Ollama; veri ofisten çıkmaz) |
-| `interactive_provider` — avukatın başlattığı | dosyaya soru, yanıt taslağı, olgu çıkarma, bildirim formu | ZDR'li bulut (`openai` uyumlu uç ya da `vertex`) |
+| `interactive_provider` — avukatın başlattığı | dosyaya soru, yanıt taslağı, olgu çıkarma, bildirim formu | ZDR'li bulut (`claude`, `vertex` ya da `openai` uyumlu uç) |
 
 - **yerel:** Ollama sunucusu (ör. ofisteki Mac mini: `http://macmini.local:11434`), `gemma4:12b` / `gemma4:31b`.
   Sunucuda: `ollama pull gemma4:31b`. Ollama'nın kendi kimlik doğrulaması yoktur; yalnızca ofis ağına açın.
 - **openai:** OpenAI uyumlu Chat Completions ucu: Amazon Bedrock (`bedrock-mantle` uç, veri saklama modu `none`),
   Azure OpenAI v1 (`api-key` başlığı otomatik), OpenAI, LM Studio, vLLM.
 - **vertex:** Google Cloud Vertex AI (Google ile giriş ya da Vertex AI API anahtarı).
+- **claude:** Anthropic Claude, üç yoldan biriyle (`claude_platform`):
+  `google` (büronun Google Cloud projesinde Claude; Google ile giriş), `anthropic` (Claude API, API anahtarı),
+  `bedrock` (Amazon Bedrock, Bedrock API anahtarı). Varsayılan modeller: toplu işler `claude-haiku-5-5`,
+  avukatın işleri `claude-opus-5-5` (en güçlüsü `claude-fable-5-2`). Bölge `claude_region` ile seçilir.
+  Sıfır veri saklama ve **Enterprise Frontier Safeguards (EFS)** hesap ya da çalışma alanı düzeyinde açılır;
+  EFS'de kötüye kullanım izleme kayıtları büronun kendi bulut deposunda, büronun anahtarıyla tutulur ve
+  Anthropic'te insan incelemesi yapılmaz.
+  - *Büro kendi hesabıyla kullanıyorsa* (önerilen): başka ayar gerekmez.
+  - *Yazılım sağlayıcısının Anthropic hesabı üzerinden sunuluyorsa*: sağlayıcı her büro için bir kullanıcı
+    profili oluşturur (`scripts/claude_kullanici_profili.py`) ve `uprof_…` kimliği `claude_user_profile_id`
+    alanına girilir. Uygulama bu kimliği her isteğe ekler (Claude API ve Google Cloud'da
+    `anthropic-user-profile-id` başlığı, Bedrock'ta gövdedeki `user_profile_id`).
 - API anahtarları `config.toml`'a yazılmaz; Windows DPAPI ile şifreli depoda tutulur.
 - **Maskeleme** (`mask_cloud`): yerel olmayan sağlayıcıya giden metinde kişi adları (gönderen adlarından), e-posta,
   telefon, T.C. kimlik no (sağlama hanesiyle), IBAN, vergi no ve `mask_terms` ifadeleri yer tutucuya çevrilir,

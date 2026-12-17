@@ -89,7 +89,8 @@ class AiConfig:
       interactive — avukatın düğmeye basarak başlattığı işler (soru-cevap, yanıt taslağı, belgeden olgu
                     çıkarma, bildirim formu).
     Sağlayıcılar: vertex (Google Cloud, OAuth ya da API anahtarı), yerel (Ollama), openai (OpenAI uyumlu
-    uç: LM Studio, vLLM, Azure OpenAI v1…), kapali.
+    uç: LM Studio, vLLM, Azure OpenAI v1…), claude (Anthropic Claude: Google Cloud, Claude API ya da Bedrock;
+    sıfır veri saklama / Enterprise Frontier Safeguards), kapali.
     API anahtarları bu dosyada değil, Windows'un şifreli deposunda tutulur.
     """
     bulk_provider: str = "vertex"
@@ -101,11 +102,18 @@ class AiConfig:
     openai_url: str = ""            # ör. https://KAYNAK.openai.azure.com/openai/v1
     openai_fast_model: str = ""
     openai_strong_model: str = ""
+    # Anthropic Claude: google (Google Cloud'da Claude) | anthropic (Claude API) | bedrock (Amazon Bedrock)
+    claude_platform: str = "google"
+    claude_region: str = "global"   # Google Cloud konumu (ör. europe-west1) ya da Bedrock bölgesi (ör. eu-central-1)
+    claude_fast_model: str = "claude-haiku-5-5"
+    claude_strong_model: str = "claude-opus-5-5"
+    claude_user_profile_id: str = ""   # istekler yazılım sağlayıcısının hesabından yapılıyorsa büronun uprof_… kimliği
     mask_cloud: bool = True         # yerel olmayan sağlayıcıya giden metinde kişisel veriler maskelenir
     mask_terms: list[str] = field(default_factory=list)   # ayrıca her zaman maskelenecek ifadeler
 
 
-AI_PROVIDERS = ("vertex", "yerel", "openai", "kapali")
+AI_PROVIDERS = ("vertex", "claude", "yerel", "openai", "kapali")
+CLAUDE_PLATFORMS = ("google", "anthropic", "bedrock")
 
 
 @dataclass
@@ -152,7 +160,8 @@ EDITABLE = {
     "google": ["mode", "project_id", "location", "api_endpoint", "fast_model", "strong_model", "client_id",
                "client_secret", "workforce_pool", "workforce_provider", "enterprise_app_id", "enterprise_location"],
     "ai": ["bulk_provider", "interactive_provider", "local_url", "local_fast_model", "local_strong_model",
-           "local_context", "openai_url", "openai_fast_model", "openai_strong_model", "mask_cloud", "mask_terms"],
+           "local_context", "openai_url", "openai_fast_model", "openai_strong_model", "claude_platform", "claude_region",
+           "claude_fast_model", "claude_strong_model", "claude_user_profile_id", "mask_cloud", "mask_terms"],
 }
 
 
@@ -236,6 +245,13 @@ def save_config(cfg: Config, changes: dict, path: str | None = None) -> str:
                 raise ValueError("Yapay zekâ sağlayıcısı: " + ", ".join(AI_PROVIDERS))
             if sec == "ai" and k in ("local_url", "openai_url") and v and not re.match(r"^https?://", v):
                 raise ValueError("Adres http:// ya da https:// ile başlamalı")
+            if sec == "ai" and k == "claude_platform" and v not in CLAUDE_PLATFORMS:
+                raise ValueError("Claude platformu: google (Google Cloud), anthropic (Claude API) ya da bedrock")
+            if sec == "ai" and k == "claude_user_profile_id" and v and not re.fullmatch(r"uprof_[A-Za-z0-9]{6,64}", v):
+                raise ValueError("Kullanıcı profili kimliği “uprof_” ile başlar; yazılım sağlayıcınız verir. "
+                                 "Büro Claude'u kendi hesabıyla kullanıyorsa boş bırakın.")
+            if sec == "ai" and k == "claude_region" and v and not re.fullmatch(r"[a-z0-9-]{2,30}", v):
+                raise ValueError("Bölge örn. global, europe-west1 ya da eu-central-1 gibi yazılır")
             if sec == "google" and k == "mode" and v not in ("oauth", "wif"):
                 raise ValueError("mode 'oauth' ya da 'wif' olmalı")
             setattr(obj, k, v)
